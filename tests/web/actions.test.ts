@@ -30,7 +30,7 @@ import { store, busy } from '../../web/src/app/store';
 import { addFiles, addNewSticker, removeFile, setRole, newProject, restore } from '../../web/src/app/actions/files';
 import { place } from '../../web/src/app/actions/placement';
 import { arrangeNow } from '../../web/src/app/actions/arrange';
-import { undo } from '../../web/src/app/actions/edit';
+import { duplicateSelected, setPlacement, undo } from '../../web/src/app/actions/edit';
 import { cutKey } from '../../web/src/app/cut-key';
 import { DEFAULT_SETTINGS, type Pack } from '../../src/core/project';
 import { flushSaves } from '../../web/src/app/actions/autosave';
@@ -287,6 +287,50 @@ describe('boşluk açma', () => {
     undo();
     await settle();
     expect(xs()).toEqual([200, 310]);
+  });
+
+  it('⌘Z\'den sonra bildirimdeki Geri al ters yöne kaydırmaz; elle oynatılana dokunmaz', async () => {
+    await place();
+    await settle();
+    const undoIt = store.toasts.value.find((q) => q.action?.label === 'Geri al')!.action!.run;
+    undo();
+    undoIt();
+    expect(xs()).toEqual([200, 310]);
+
+    await place();
+    await settle();
+    const again = store.toasts.value.filter((q) => q.action?.label === 'Geri al').at(-1)!.action!.run;
+    setPlacement(new Map([['i2', { x: 400 }]]));
+    again();
+    expect(xs()).toEqual([200, 400]);
+  });
+
+  it('kesimler bitmeden kullanıcı yer değiştirirse kendiliğinden kaydırmaz', async () => {
+    const quick = vi.mocked(engine.cuts).getMockImplementation()!;
+    vi.mocked(engine.cuts).mockImplementation((async (...a: Parameters<typeof quick>) => { await new Promise((r) => setTimeout(r, 160)); return quick(...a); }) as never);
+    await place();
+    setPlacement(new Map([['i2', { x: 305 }]]));
+    await new Promise((r) => setTimeout(r, 600));
+    expect(store.cuts.size).toBe(2);
+    expect(xs()).toEqual([200, 305]);
+  });
+
+  it('düğmeye yeniden basmak 1.5 mm sınırını aşmaz ve yapacak iş kalmadıysa false döner', async () => {
+    vi.mocked(engine.init).mockImplementation((async () => { const pack = closePack(); pack.items[1].x = 260; return { pack, roles: {}, unmatchedRegions: [], messages: [] }; }) as never);
+    await place();
+    await settle();
+    for (let k = 0; k < 3; k++) { arrangeNow(); await settle(); }
+    expect(arrangeNow()).toBe(false);
+    expect(200 - xs()[0]).toBeLessThanOrEqual(15);
+    expect(xs()[1] - 260).toBeLessThanOrEqual(15);
+  });
+
+  it('arka plana çizili öğenin kopyası arka plana çizili sayılmaz', async () => {
+    vi.mocked(engine.init).mockImplementation((async () => { const pack = closePack(); pack.items[0].inBackground = true; pack.items[1].x = 600; return { pack, roles: {}, unmatchedRegions: [], messages: [] }; }) as never);
+    await place();
+    store.selection.value = new Set(['i1']);
+    duplicateSelected();
+    expect(store.doc.value!.items.map((i) => i.inBackground ?? false)).toEqual([true, false, false]);
   });
 
   it('arrangeNow boşluk yeterliyse belgeyi değiştirmez', async () => {

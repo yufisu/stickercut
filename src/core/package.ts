@@ -1,8 +1,8 @@
 import { zipSync, strToU8, type Zippable, type ZipOptions } from 'fflate';
 import { type Pack, PT_PER_MM, effectiveSettings, mmPerDesignPx, itemLabel } from './project';
 import { type Pt, polygonBounds } from './geometry';
-import { type CutCache, type LoadedFile, type Message, computeCuts, formatMessage, packAssetNames } from './pipeline';
-import { type PdfAsset, buildPdf } from './pdf';
+import { type CutCache, type LoadedFile, type Message, computeCuts, formatMessage, pdfAssetsFor } from './pipeline';
+import { buildPdf } from './pdf';
 import { buildSvg } from './svg';
 import { renderAllStickerPngs } from './export-png';
 import { encodePngRgba } from './png-encode';
@@ -27,14 +27,7 @@ export async function buildPrinterPackage(
   pack: Pack, files: Map<string, LoadedFile>, cache: CutCache | undefined, opts: PackageOptions,
 ): Promise<{ zip: Uint8Array | null; entries: string[]; messages: Message[] }> {
   const { cuts, messages } = computeCuts(pack, files, cache);
-  const assets = new Map<string, PdfAsset>();
-  for (const name of packAssetNames(pack)) {
-    const f = files.get(name);
-    if (f) assets.set(name, f);
-    else if (name === pack.files.background || name === pack.files.design) {
-      messages.push({ level: 'error', code: 'MISSING_FILE', file: name, text: `"${name}" dosyası projede yok.` });
-    }
-  }
+  const assets = pdfAssetsFor(pack, files, messages);
   if (messages.some((m) => m.level === 'error')) return { zip: null, entries: [], messages };
 
   const { name, pngDpi = 300, mockups = true, printSvg = false, spotColor, spotName, layers } = opts;

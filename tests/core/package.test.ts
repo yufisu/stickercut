@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
-import { initPack, prepareLoadedFile, type LoadedFile } from '../../src/core/pipeline';
+import { buildPackPdf, initPack, prepareLoadedFile, type LoadedFile } from '../../src/core/pipeline';
 import { buildPrinterPackage } from '../../src/core/package';
 import { encodePng } from '../../src/cli/png';
 import { makeScene } from '../helpers/scene';
@@ -44,6 +44,13 @@ describe('buildPrinterPackage', () => {
     expect(readme).toMatch(/i2\tassets\/kahve\.png\tx [\d.]+–[\d.]+ mm\ty [\d.]+–[\d.]+ mm\t[\d.]+ × [\d.]+ mm/);
     expect(readme).not.toContain('CutContour');
     for (const e of entries) expect(readme).toContain(e);
+  });
+
+  it('paketteki PDF tek başına dışa aktarılanla aynı görselleri taşır', async () => {
+    const { pack, files } = scene();
+    const got = unzipSync((await buildPrinterPackage(pack, files, undefined, { name: 'k', mockups: false })).zip!);
+    const alone = (await buildPackPdf(pack, files)).pdf!;
+    expect(Math.abs(got['k.pdf'].length - alone.length)).toBeLessThan(200);
   });
 
   it('seçenekler: spot renk ve katmansızlık README’ye yansır, baskı SVG’si eklenir, mockup kapatılabilir', async () => {

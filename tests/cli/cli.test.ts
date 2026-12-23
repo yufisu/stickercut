@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
+import { unzipSync } from 'fflate';
 import { zipSync, strToU8 } from 'fflate';
 import { run, type Io } from '../../src/cli/run';
 import { encodePng } from '../../src/cli/png';
@@ -67,6 +68,20 @@ describe('cli', () => {
     const out = join(dir, 'kış şöleni.pdf'.normalize('NFC'));
     expect(await run(['build', join(dir, 'pack.json'), '-o', out], io)).toBe(0);
     expect(readdirSync(dir)).toContain('kış şöleni.pdf'.normalize('NFD'));
+    // Sticker klasörü de NFD; baskıcı paketinin içi Windows'ta da okunsun diye NFC
+    expect(await run(['build', join(dir, 'pack.json'), '-o', out, '--package', '--png-dir', join(dir, 'png'), '--dpi', '72'], io)).toBe(0);
+    const pngs = readdirSync(join(dir, 'png'));
+    expect(pngs.some((n) => n.includes('çay'.normalize('NFD')))).toBe(true);
+    const entries = Object.keys(unzipSync(readFileSync(join(dir, 'kış şöleni.baskici.zip'))));
+    expect(entries).toContain('kış şöleni.pdf'.normalize('NFC'));
+  });
+
+  it('tek sayfadan üretilen arka planın adı da NFD yazılır', async () => {
+    const single = mkdtempSync(join(tmpdir(), 'sc-tek-'));
+    writeFileSync(join(single, 'sayfa.png'), encodePng(makeScene().design));
+    expect(await run(['init', single, '--page', '80x120', '-o', join(single, 'Çiçek.json'.normalize('NFC'))], io)).toBe(0);
+    expect(readdirSync(single)).toContain('Çiçek.arkaplan.png'.normalize('NFD'));
+    expect(await run(['build', join(single, 'Çiçek.json')], io)).toBe(0);
   });
 
   it('build --closing verilince otomatik kapama susar', async () => {

@@ -334,10 +334,13 @@ export function offsetPolygon(corners: Coord[], offset: number): Coord[] {
     const b = corners[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y), nx = (b.y - a.y) / l, ny = -(b.x - a.x) / l;
     return { nx, ny, d: a.x * nx + a.y * ny + offset };
   });
-  return lines.map((q, i) => {
+  const out = lines.map((q, i) => {
     const p = lines[(i + n - 1) % n], det = p.nx * q.ny - p.ny * q.nx;
     return { x: (p.d * q.ny - q.d * p.ny) / det, y: (q.d * p.nx - p.d * q.nx) / det };
   });
+  // Şekilden büyük içe ofsette kenarlar ters döner: geriye çokgen kalmamıştır.
+  const alive = out.every((a, i) => { const j = (i + 1) % n, b = out[j]; return (b.x - a.x) * (corners[j].x - corners[i].x) + (b.y - a.y) * (corners[j].y - corners[i].y) > 0; });
+  return alive ? out : [];
 }
 
 /** Bulunan dikdörtgenin kesim yolu: `offset` kadar genişler, `radius` 0 ise 4 sivri köşe ve düz kenar. */

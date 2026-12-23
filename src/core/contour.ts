@@ -255,19 +255,19 @@ function cutFromWork(m0: Mask, grid: WorkGrid, o: CutShapeOptions, started: numb
   });
 
   // Düz kenarlı dikdörtgen (kart, fotoğraf; döndürülmüş de olabilir): 4 köşe noktası, düz kenar.
-  const rect = fitRectangle(art, Math.max(px(0.15), 1.5));
-  if (rect) {
-    const path = rectFitPath(rect, offsetPx, px(o.rectCornerRadiusMm));
+  const card = (path: Pt[]): CutShape => {
     if (!path.length) throw new StickerError('OFFSET_EMPTY', 'İçe ofset sticker boyutundan büyük; kesim çizgisi oluşturulamadı.');
     return finish(path);
-  }
+  };
+  const rect = fitRectangle(art, Math.max(px(0.15), 1.5));
+  if (rect) return card(rectFitPath(rect, offsetPx, px(o.rectCornerRadiusMm)));
 
   const roundsCorners = cornerPx > Math.max(0, offsetPx) + 0.5, auto = !!o.autoClosing && !roundsCorners;
   if (auto) {
     // Elle çizilmiş kart: kenar dalgası kesim payının üçte birini geçmiyorsa dört köşe yeter.
     const margin = Math.min(1, Math.max(0, o.offsetMm));
     const quad = fitQuad(art, { bulge: px(Math.max(0.05, 0.35 * margin)), gap: px(0.4 + 0.8 * margin), corner: px(0.8 + 1.7 * margin), square: 1.5 });
-    if (quad) return finish(quad.rect ? rectFitPath(quad.rect, offsetPx, px(o.rectCornerRadiusMm)) : offsetPolygon(quad.corners, offsetPx));
+    if (quad) return card(quad.rect ? rectFitPath(quad.rect, offsetPx, px(o.rectCornerRadiusMm)) : offsetPolygon(quad.corners, offsetPx));
   }
 
   const closingPx = auto ? px(1) : px(o.closingMm);

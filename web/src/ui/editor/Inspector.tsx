@@ -5,6 +5,7 @@ import {
   reorder, alignSelected, distributeSelected, itemBounds, applyPreset, placeInRegion, dismissMarker, addStickerItem, select,
 } from '../../app/actions/edit';
 import { arrangeNow } from '../../app/actions/arrange';
+import { toast } from '../../app/actions/jobs';
 import { newProject } from '../../app/actions/files';
 import { savePrefs } from '../../app/actions/autosave';
 import { exportPdf, exportCutOnlyPdf, exportZip, exportSvg, exportPngs, exportPackage } from '../../app/actions/export';
@@ -245,7 +246,7 @@ function QaTab() {
       <section>
         <h3>Durum</h3>
         {anchors.length ? <p class="lead num">{anchors.length} kesim · toplam {anchors.reduce((a, b) => a + b, 0)} nokta · en çok {Math.max(...anchors)}</p> : null}
-        {all.some((m) => CROWDED.has(m.code)) ? <div class="row"><button type="button" class="btn sm" onClick={() => arrangeNow()}><Icon name="distributeH" size={14} /> Boşlukları aç</button></div> : null}
+        {all.some((m) => CROWDED.has(m.code)) ? <div class="row"><button type="button" class="btn sm" onClick={() => { if (!arrangeNow()) toast('Kalan dar yerler sticker\'lar en çok 1.5 mm kaydırılarak açılamıyor. Sticker\'ı elle taşı ya da biraz küçült.', 'warning'); }}><Icon name="distributeH" size={14} /> Boşlukları aç</button></div> : null}
         {!counts.errors && !counts.warnings ? <div class="msg info"><span class="dot" /><span>Sorun görünmüyor; baskıya hazır.</span></div> : null}
         {groups.map((g) => (
           <div key={g.level} style={{ display: 'grid', gap: '6px' }}>

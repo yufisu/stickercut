@@ -48,6 +48,14 @@ export interface InitResult {
 export type CutCache = Map<string, CutShape>;
 export const createCutCache = (): CutCache => new Map();
 
+/** Görselin kimliği: aynı adla başka bir PNG gelirse önbellekteki eski kesim kullanılmasın. */
+const rasterIds = new WeakMap<Raster, number>();
+let lastRasterId = 0;
+function rasterId(r: Raster): number {
+  if (!rasterIds.has(r)) rasterIds.set(r, ++lastRasterId);
+  return rasterIds.get(r)!;
+}
+
 const ANALYSIS_MAX = 2048;
 /** Bundan çok noktalı kesimde makine yavaşlayıp kâğıdı zorluyor. */
 const MANY_ANCHORS = 20;
@@ -298,7 +306,7 @@ export function* cutSteps(pack: Pack, assets: Map<string, Asset>, cache: CutCach
         messages.push({ level: 'error', code: 'MISSING_FILE', itemId: item.id, file: item.file, text: `"${item.file}" dosyası projede yok.` });
         continue;
       }
-      w = a.width; h = a.height; rasterPerOrig = a.raster.width / a.width; sourceKey = item.file;
+      w = a.width; h = a.height; rasterPerOrig = a.raster.width / a.width; sourceKey = `${item.file}#${rasterId(a.raster)}`;
       compute = (o) => stickerCutShape(a.raster, o);
     } else if (item.region) {
       const { bbox, rle } = item.region;

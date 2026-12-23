@@ -263,6 +263,12 @@ describe('stickerCutShape — otomatik kapama', () => {
     expect(lines(s.points)).toBe(4);
     expect(s.clearance.minMm).toBeGreaterThan(0.6);
   });
+  it('kartı yok edecek kadar içe ofset hata verir, ters dönmüş ya da boş kesim vermez', () => {
+    const slanted = square(900, (x, y) => (y > 300 && y < 600 && x > 150 + (y - 300) * 0.2 && x < 750 - (y - 300) * 0.1 ? 255 : 0));
+    const inset = (offsetMm: number) => stickerCutShape(slanted, { ...auto, offsetMm });
+    expect(inset(-1).points).toHaveLength(4);
+    expect(() => inset(-200 / auto.pxPerMm)).toThrow(/İçe ofset/);
+  });
   it('5 mm\'lik düğme ve salyangoz gibi küçük yuvarlak şekilleri kart sanmaz', () => {
     const button = polar((a) => 60 + 4 * Math.cos(5 * a)), shell = polar((a) => 56 + 8 * Math.cos(2 * a + 1));
     for (const r of [button, shell, polar(() => 50)]) {

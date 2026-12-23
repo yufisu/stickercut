@@ -104,6 +104,11 @@ Kullanıcı: sticker'ların yerini bulmak zor olmasın, kesim tek seferde az nok
 - [x] PDF: beyaz zemin 0.3 mm taşar, görseller 600 dpi; varsayılan stil beyaz kenar 1 mm; nokta sayısı arayüzde; NFD dosya adları
 - [ ] Doğrulama: kış 20/20 ve ≤ 150 nokta, diğer pack'lerde gerileme yok, e2e, yayın
 
+### Gözden geçirme
+- Kış pack'i elle müdahalesiz: 20/20 yerleşim (elle bulunan yerlere en çok 0.04 mm), 130 nokta (eski 419, elle 137), en dar boşluk 2.00 mm, beyaz kenar en az 0.64 mm, PDF 1.5 MB, yer + kesim ~18 s (CLI, önizleme dahil).
+- Diğer 10 pack: yanlış yerleşim yok, nokta sayısı %20–70 azaldı. Kedi 1'de sticker'lar 1.5 mm kaydırmayla tam açılmıyor, dar yerler uyarı olarak kalıyor.
+- Kod incelemesinin 10 bulgusu testle düzeltildi (geri alma, sınır, yarış, önbellek, NFD adlar, paket PDF'i, boş kesim).
+
 ## Gözden geçirme (14 Ekim 2026)
 - Motor: 13/13 kahve kesimi G1, 6–12 anchor, düz segment yok, çizime giriş ≤ 0.09 mm; sticker başına 80–520 ms (Mac, node).
 - Araçlar: bölge öğeleri (PNG'siz), compare/doctor, OCG katmanlı/spot renkli PDF, SVG, sticker PNG zip, baskıcı paketi.

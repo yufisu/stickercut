@@ -4,7 +4,7 @@ import { EditHistory } from '../history';
 import { nextItemId, isRegionItem, mmPerDesignPx, type Pack, type Item, type Settings } from '../../../../src/core/project';
 import { polygonBounds, flattenClosedPath, itemMatrix, apply } from '../../../../src/core/geometry';
 import { presetById } from '../presets';
-import { scheduleCuts } from './cuts';
+import { onceCutsSettled, scheduleCuts } from './cuts';
 import { scheduleDocSave } from './autosave';
 import { toast } from './jobs';
 
@@ -19,6 +19,7 @@ function syncHistoryFlags(): void {
 
 /** Belgeyi değiştiren tek giriş noktası: geçmişe yazar, kesimleri ve kaydı planlar. */
 export function commit(next: Pack, opts: CommitOptions = {}): void {
+  onceCutsSettled(null); // kullanıcı düzenlemeye başladıysa yerleştirme sonrası otomatik aralama onun koyduğu yeri oynatmasın
   batch(() => {
     store.doc.value = next;
     store.docVersion.value++;
@@ -89,7 +90,9 @@ export function duplicateSelected(): void {
     const mm = mmPerDesignPx(d), shift = 3 / mm.x; // 3 mm sağ-aşağı
     for (const src of d.items.filter((i) => ids.has(i.id))) {
       const id = nextItemId({ ...d, items: [...d.items, ...added.map((a) => ({ ...src, id: a }))] });
-      d.items.push({ ...structuredClone(src), id, x: src.x + shift, y: src.y + shift, needsReview: false, matchScore: null });
+      const copy = { ...structuredClone(src), id, x: src.x + shift, y: src.y + shift, needsReview: false, matchScore: null };
+      delete copy.inBackground; // çizimin arka plandaki eşi yalnız özgün yerinde
+      d.items.push(copy);
       added.push(id);
     }
   }, { selection: added });

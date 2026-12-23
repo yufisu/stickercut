@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { openGaps, arrangePack, applyShifts, arrangedText } from '../../src/core/arrange';
+import { openGaps, arrangePack, arrangedText } from '../../src/core/arrange';
 import { closestPoints, polylineDistance } from '../../src/core/checks';
 import { DEFAULT_SETTINGS, type Item, type Pack } from '../../src/core/project';
 import type { Pt } from '../../src/core/geometry';
@@ -83,10 +83,25 @@ describe('openGaps', () => {
     expect(res.message).toMatchObject({ level: 'info', code: 'ARRANGED' });
     expect(res.message.text).toMatch(/2 sticker.*a \(0\.5 mm\), b \(0\.5 mm\)/);
     expect(arrangedText(pack, res.message.moved!)).toBe(res.message.text);
-    applyShifts(pack, res.shifts, -1);
+    Object.assign(pack.items[0], { x: 200, y: 300 }); Object.assign(pack.items[1], { x: 310, y: 300 });
     expect(pack.items[0]).toMatchObject({ x: 200, y: 300 });
     expect(arrangedText(pack, res.message.moved!)).toBeNull();
     expect(arrangePack(packOf([item('a', 200, 300)]), cutsOf([item('a', 200, 300)]))).toBeNull();
+  });
+
+  it('yeniden çalışınca sınır ilk yerden sayılır, mesaj toplam kaymayı yazar', () => {
+    const stuck = packOf([item('a', 200, 300), item('b', 270, 300)]); // 3 mm iç içe, açılamaz
+    let earlier = arrangePack(stuck, cutsOf(stuck.items))!.message.moved;
+    for (let k = 0; k < 3; k++) earlier = arrangePack(stuck, cutsOf(stuck.items), { earlier })?.message.moved ?? earlier;
+    expect(Math.hypot(stuck.items[0].x - 200, stuck.items[0].y - 300)).toBeLessThanOrEqual(15);
+    expect(Math.hypot(stuck.items[1].x - 270, stuck.items[1].y - 300)).toBeLessThanOrEqual(15);
+
+    const pack = packOf([item('a', 200, 300), item('b', 310, 300), item('c', 560, 300), item('d', 670, 300)]);
+    const first = arrangePack(pack, cutsOf(pack.items))!;
+    Object.assign(pack.items[3], { x: 700 }); // c–d arasını kullanıcı açtı
+    pack.defaults.minGapMm = 3;
+    const second = arrangePack(pack, cutsOf(pack.items), { earlier: first.message.moved })!;
+    expect(second.message.text).toMatch(/3 sticker.*a \(1\.0 mm\), b \(1\.0 mm\), c \(0\.5 mm\)/);
   });
 
   it('yalnızca baskı öğelerini (kesimi yok) yok sayar', () => {

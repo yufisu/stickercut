@@ -238,6 +238,17 @@ describe('computeCuts', () => {
     expect(Math.abs(r.reduce((a, b) => a + b, 0) / r.length - 110)).toBeLessThan(2);
   });
 
+  it('aynı adla başka bir çizim gelince önbellekteki eski kesimi kullanmaz', () => {
+    const files = sceneFiles();
+    const { pack } = initPack(files, { page: { widthMm: 80 } });
+    const cache = new Map(), id = pack!.items.find((i) => i.file === 'cay.png')!.id;
+    const round = computeCuts(pack!, assetsOf(files), cache).cuts.get(id);
+    const swapped = files.map((f) => (f.name === 'cay.png' ? { ...files.find((q) => q.name === 'baklava.png')!, name: 'cay.png' } : f));
+    const card = computeCuts(pack!, assetsOf(swapped), cache).cuts.get(id);
+    expect(card).toEqual(computeCuts(pack!, assetsOf(swapped)).cuts.get(id));
+    expect(card).not.toEqual(round);
+  });
+
   it('mm cinsinden sadeleştirme ve öğe override’ı önbellekte ayrı tutulur', () => {
     const files = sceneFiles();
     const { pack } = initPack(files, { page: { widthMm: 80 } });

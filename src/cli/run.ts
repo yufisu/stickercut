@@ -134,7 +134,7 @@ async function cmdInit(args: string[], io: Io): Promise<number> {
   mkdirSync(base, { recursive: true });
   const assets = new Map(files.map((f) => [f.name, f]));
   const synthetic = res.syntheticBackground;
-  const syntheticPath = synthetic ? join(base, ...synthetic.name.split('/')) : null;
+  const syntheticPath = synthetic ? outName(join(base, ...synthetic.name.split('/'))) : null;
   if (synthetic && syntheticPath) { writeFileSync(syntheticPath, synthetic.bytes); assets.set(synthetic.name, synthetic); }
   const cache = createCutCache();
   const arranged = values.arrange ? arrangePack(res.pack, computeCuts(res.pack, assets, cache).cuts) : null;
@@ -206,10 +206,10 @@ async function cmdBuild(args: string[], io: Io): Promise<number> {
       const r = renderAllStickerPngs(pack, files, cuts, { dpi });
       messages.push(...r.messages);
       extra.pngDir = dir;
-      extra.pngs = r.renders.map((s) => { const p = join(dir, s.name); writeFileSync(p, encodePngRgba(s.raster)); return p; });
+      extra.pngs = r.renders.map((s) => { const p = outName(join(dir, s.name)); writeFileSync(p, encodePngRgba(s.raster)); return p; });
     }
     if (values.package) {
-      const r = await buildPrinterPackage(pack, files, cache, { name: basename(stem), pngDpi: dpi, spotColor: pdfOpts.spotColor, spotName: pdfOpts.spotName, layers: values.layers });
+      const r = await buildPrinterPackage(pack, files, cache, { name: basename(stem).normalize('NFC'), pngDpi: dpi, spotColor: pdfOpts.spotColor, spotName: pdfOpts.spotName, layers: values.layers });
       if (r.zip) { const p = `${stem}.baskici.zip`; writeFileSync(p, r.zip); extra.packagePath = p; }
     }
   }

@@ -14,6 +14,8 @@ export interface ArrangeOptions {
   marginMm?: number;
   /** Bir sticker'ın yerinden en çok ayrılabileceği uzaklık (mm). */
   maxShiftMm?: number;
+  /** Önceki aralamanın kaydırdıkları: yerinde duranların sınırı ilk yerlerinden sayılır. */
+  earlier?: MovedItem[];
 }
 /** dx, dy tasarım pikselinde; mm kaydırma uzunluğu. */
 export interface Shift { id: string; dx: number; dy: number; mm: number }
@@ -25,8 +27,12 @@ const DEFAULTS = { marginMm: 3, maxShiftMm: 1.5 };
 /** Yuvarlamadan sonra da sınırın altında kalmamak için hedefe eklenen pay (mm). */
 const SLACK = 0.02;
 const ROUNDS = 300;
+/** Bu kadar tur kayda değer iyileşme yoksa kalan yer açılamıyordur. */
+const STALLED = 40;
 
-interface Body { id: string; path: Coord[]; box: ReturnType<typeof polygonBounds>; fixed: boolean; x: number; y: number }
+interface Body { id: string; path: Coord[]; box: ReturnType<typeof polygonBounds>; fixed: boolean; x: number; y: number;
+  /** Önceki aralamadan kalan kayma (mm). */
+  ox: number; oy: number }
 
 const placedPath = (b: Body): Coord[] => (b.x || b.y ? b.path.map((p) => ({ x: p.x + b.x, y: p.y + b.y })) : b.path);
 
@@ -47,11 +53,13 @@ function separation(a: Body, b: Body): { gap: number; nx: number; ny: number } {
 export function openGaps(pack: Pack, cuts: Map<string, Pt[]>, opts: ArrangeOptions = {}): ArrangeResult {
   const gap = opts.gapMm ?? pack.defaults.minGapMm, { marginMm, maxShiftMm } = { ...DEFAULTS, ...opts };
   const mm = mmPerDesignPx(pack), page = { w: pack.page.widthMm, h: pack.page.heightMm };
+  const before = new Map(stillMoved(pack, opts.earlier ?? []).map(({ m }) => [m.id, m.from]));
   const bodies: Body[] = pack.items.flatMap((item: Item) => {
     const cut = cuts.get(item.id);
     if (!cut || item.printOnly) return [];
     const path = flattenClosedPath(cut, 0.5).map((p) => ({ x: p.x * mm.x, y: p.y * mm.y }));
-    return [{ id: item.id, path, box: polygonBounds(path), fixed: item.inBackground === true, x: 0, y: 0 }];
+    const from = before.get(item.id) ?? item;
+    return [{ id: item.id, path, box: polygonBounds(path), fixed: item.inBackground === true, x: 0, y: 0, ox: (item.x - from.x) * mm.x, oy: (item.y - from.y) * mm.y }];
   });
   // Kaydırma sınırı içinde birbirine değebilecek çiftler
   const pairs: [Body, Body][] = [], reach = gap + 2 * maxShiftMm;
@@ -62,8 +70,8 @@ export function openGaps(pack: Pack, cuts: Map<string, Pt[]>, opts: ArrangeOptio
   }
   const push = (b: Body, dx: number, dy: number) => {
     b.x += dx; b.y += dy;
-    const l = Math.hypot(b.x, b.y), most = maxShiftMm - SLACK;
-    if (l > most) { b.x *= most / l; b.y *= most / l; }
+    const x = b.ox + b.x, y = b.oy + b.y, l = Math.hypot(x, y), most = maxShiftMm - SLACK;
+    if (l > most) { b.x = (x * most) / l - b.ox; b.y = (y * most) / l - b.oy; }
   };
   /** Sayfa kenarına eksik kalan pay, yatay ve dikey (+ sağa/aşağı kaydır). */
   const edges = (b: Body, want: number) => {
@@ -72,7 +80,7 @@ export function openGaps(pack: Pack, cuts: Map<string, Pt[]>, opts: ArrangeOptio
   };
 
   const target = gap + SLACK;
-  let best = Infinity, kept = bodies.map(() => ({ x: 0, y: 0 }));
+  let best = Infinity, goal = Infinity, since = 0, kept = bodies.map(() => ({ x: 0, y: 0 }));
   for (let round = 0; round <= ROUNDS && gap >= 0; round++) {
     // Önce ölç: en az açık kalan yerleşim saklanır (sınıra takılan çift yüzünden sonuç kötüleşmesin).
     let missing = 0;
@@ -97,6 +105,7 @@ export function openGaps(pack: Pack, cuts: Map<string, Pt[]>, opts: ArrangeOptio
       if (!b.fixed) steps.push(() => push(b, e.dx, e.dy));
     }
     if (missing < best - 1e-9) { best = missing; kept = bodies.map((b) => ({ x: b.x, y: b.y })); }
+    if (missing < goal * 0.995) { goal = missing; since = 0; } else if (++since > STALLED) break;
     if (!steps.length) break;
     for (const step of steps) step();
   }
@@ -115,23 +124,28 @@ export function openGaps(pack: Pack, cuts: Map<string, Pt[]>, opts: ArrangeOptio
   return { shifts, tight };
 }
 
-/** Kaydırmaları pack'e uygular (yerinde değiştirir); `sign` −1 geri alır. */
-export function applyShifts(pack: Pack, shifts: Shift[], sign: 1 | -1 = 1): void {
+/** Kaydırmaları pack'e uygular (yerinde değiştirir). */
+function applyShifts(pack: Pack, shifts: Shift[]): void {
   const round = (v: number) => Math.round(v * 100) / 100;
   for (const s of shifts) {
     const item = pack.items.find((i) => i.id === s.id);
-    if (item) { item.x = round(item.x + sign * s.dx); item.y = round(item.y + sign * s.dy); }
+    if (item) { item.x = round(item.x + s.dx); item.y = round(item.y + s.dy); }
   }
 }
 
-/** Mesajda taşınan yeni yerler; öğe sonradan oynatılır ya da geri alınırsa mesajdan düşer. */
-export interface MovedItem { id: string; x: number; y: number; mm: number }
+/** Mesajda taşınan yeni yerler; öğe sonradan oynatılır ya da geri alınırsa mesajdan düşer. `from` ilk yeri, `mm` ona uzaklığı. */
+export interface MovedItem { id: string; x: number; y: number; mm: number; from: Coord }
+
+/** Kaydırıldığı yerde duran öğeler. */
+const stillMoved = (pack: Pack, moved: MovedItem[]): { m: MovedItem; item: Item }[] =>
+  moved.flatMap((m) => { const item = pack.items.find((i) => i.id === m.id); return item && item.x === m.x && item.y === m.y ? [{ m, item }] : []; });
 
 /** "2 sticker … kaydırıldı: a (0.5 mm), b (0.5 mm)"; kaydırılan yerinde duran kalmadıysa null. */
 export function arrangedText(pack: Pack, moved: MovedItem[]): string | null {
-  const still = moved.flatMap((m) => { const item = pack.items.find((i) => i.id === m.id); return item && item.x === m.x && item.y === m.y ? [{ m, item }] : []; });
+  const still = stillMoved(pack, moved);
   if (!still.length) return null;
-  const list = still.sort((a, b) => b.m.mm - a.m.mm).map(({ m, item }) => `${itemLabel(item).replace(/\.png$/i, '')} (${m.mm.toFixed(1)} mm)`).join(', ');
+  const tenths = (m: MovedItem) => Math.round(m.mm * 10);
+  const list = still.sort((a, b) => tenths(b.m) - tenths(a.m)).map(({ m, item }) => `${itemLabel(item).replace(/\.png$/i, '')} (${m.mm.toFixed(1)} mm)`).join(', ');
   return `${still.length} sticker, kesimler arasında boşluk kalsın diye kaydırıldı: ${list}.`;
 }
 
@@ -139,7 +153,10 @@ export function arrangedText(pack: Pack, moved: MovedItem[]): string | null {
 export function arrangePack(pack: Pack, cuts: Map<string, Pt[]>, opts: ArrangeOptions = {}): { shifts: Shift[]; tight: TightPair[]; message: Message } | null {
   const { shifts, tight } = openGaps(pack, cuts, opts);
   if (!shifts.length) return null;
+  const from = new Map(stillMoved(pack, opts.earlier ?? []).map(({ m }) => [m.id, m.from]));
+  for (const s of shifts) if (!from.has(s.id)) { const i = pack.items.find((q) => q.id === s.id)!; from.set(s.id, { x: i.x, y: i.y }); }
   applyShifts(pack, shifts);
-  const moved = shifts.map((s): MovedItem => { const i = pack.items.find((q) => q.id === s.id)!; return { id: s.id, x: i.x, y: i.y, mm: s.mm }; });
+  const mm = mmPerDesignPx(pack);
+  const moved = [...from].map(([id, f]): MovedItem => { const i = pack.items.find((q) => q.id === id)!; return { id, x: i.x, y: i.y, from: f, mm: Math.hypot((i.x - f.x) * mm.x, (i.y - f.y) * mm.y) }; });
   return { shifts, tight, message: { level: 'info', code: 'ARRANGED', moved, text: arrangedText(pack, moved)! } };
 }
