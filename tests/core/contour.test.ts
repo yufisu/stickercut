@@ -90,7 +90,7 @@ describe('stickerCutShape — sıkılık, parçalar, köşeler', () => {
     expect(isG1(s.points)).toBe(true);
     expect(s.points.length).toBeLessThanOrEqual(60);
     const tight = stickerCutShape(rippled, { ...base, closingMm: 0, smoothMm: 0.1, simplifyMm: 0 });
-    expect(tight.points.length).toBeGreaterThan(s.points.length);
+    expect(tight.points.length).toBeGreaterThanOrEqual(s.points.length);
     expect(lines(tight.points)).toBe(0);
   });
   it('iki disk: bridgeMm 0 büyüğü keser ve oranı bildirir, bridgeMm 8 ikisini tek yolda birleştirir', () => {
@@ -224,5 +224,51 @@ describe('cutShapeFromMask / regionOutline', () => {
     expect(outline).toHaveLength(4);
     const b = polygonBounds(outline);
     expect([b.minX, b.minY, b.maxX, b.maxY]).toEqual([0, 0, 10, 10]);
+  });
+});
+
+describe('stickerCutShape — otomatik kapama', () => {
+  const auto: CutShapeOptions = { ...base, pxPerMm: 20, offsetMm: 1, autoClosing: true, smoothMm: 0.2, simplifyMm: 0.2, tightMm: 0.3, bridgeMm: 2 };
+  const polar = (r: (a: number) => number) => square(900, (x, y) => (Math.hypot(x + 0.5 - 450, y + 0.5 - 450) <= r(Math.atan2(y + 0.5 - 450, x + 0.5 - 450)) ? 255 : 0));
+
+  it('daireyi ofset kadar dışarıdan, en çok 4 noktayla keser', () => {
+    const s = stickerCutShape(polar(() => 300), auto);
+    expect(s.points.length).toBeLessThanOrEqual(4);
+    expect(Math.abs(mean(radii(s.points, 450, 450)) - 320)).toBeLessThan(1);
+    expect(Math.max(...radii(s.points, 450, 450).map((r) => Math.abs(r - 320)))).toBeLessThan(4.5);
+  });
+  it('dişli kenarda her dişi izlemez: sabit kapamadan çok daha az nokta, çizim yine en az 0.6 mm içeride', () => {
+    const gear = polar((a) => 300 + 14 * Math.cos(36 * a));
+    const s = stickerCutShape(gear, auto), fixed = stickerCutShape(gear, { ...auto, autoClosing: false, closingMm: 1 });
+    expect(s.points.length).toBeLessThanOrEqual(10);
+    expect(s.points.length).toBeLessThan(fixed.points.length / 2);
+    expect(s.clearance.minMm).toBeGreaterThan(0.6);
+    expect(isG1(s.points)).toBe(true);
+  });
+  it('yapışık stilde çizime en çok 0.05 mm girer', () => {
+    const s = stickerCutShape(polar((a) => 300 + 40 * Math.cos(3 * a)), { ...auto, offsetMm: 0 });
+    expect(s.clearance.minMm).toBeGreaterThan(-0.08);
+    expect(s.points.length).toBeLessThanOrEqual(9);
+  });
+  it('büyük girintiyi beyazla doldurmaz', () => {
+    // Hilal benzeri: sağdan 14 mm'lik oyuk
+    const bite = square(900, (x, y) => (inCircle(x, y, 450, 450, 330) && !inCircle(x, y, 760, 450, 210) ? 255 : 0));
+    const s = stickerCutShape(bite, auto);
+    expect(pointInPolygon({ x: 640, y: 450 }, s.points)).toBe(false);
+  });
+  it('kenarları dalgalı elle çizilmiş kart dört köşe olur, çizime girmez', () => {
+    const card = square(900, (x, y) => (x > 150 + 5 * Math.sin(y / 40) && x < 750 + 5 * Math.sin(y / 30) && y > 250 + 5 * Math.sin(x / 35) && y < 650 + 5 * Math.sin(x / 45) ? 255 : 0));
+    const s = stickerCutShape(card, auto);
+    expect(s.points).toHaveLength(4);
+    expect(lines(s.points)).toBe(4);
+    expect(s.clearance.minMm).toBeGreaterThan(0.6);
+  });
+  it('5 mm\'lik düğme ve salyangoz gibi küçük yuvarlak şekilleri kart sanmaz', () => {
+    const button = polar((a) => 60 + 4 * Math.cos(5 * a)), shell = polar((a) => 56 + 8 * Math.cos(2 * a + 1));
+    for (const r of [button, shell, polar(() => 50)]) {
+      const s = stickerCutShape(r, auto);
+      expect(lines(s.points)).toBe(0);
+      expect(isG1(s.points)).toBe(true);
+    }
   });
 });

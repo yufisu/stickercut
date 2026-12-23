@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createMask, maskArea, labelComponents, type Mask } from '../../src/core/raster';
 import { signedDistance, squaredDistance, closeMask, openMask } from '../../src/core/distance';
 import {
-  alphaCoverage, selectParts, bridgeParts, traceCrack, isoContour, roundedRect, encodeRle, decodeRle, fitRectangle, rectFitPath,
+  alphaCoverage, selectParts, bridgeParts, traceCrack, isoContour, roundedRect, encodeRle, decodeRle, fitRectangle, rectFitPath, fitQuad,
 } from '../../src/core/shape';
 import { flattenClosedPath, polygonBounds, type Pt } from '../../src/core/geometry';
 import { paint } from '../helpers/scene';
@@ -235,5 +235,47 @@ describe('fitRectangle', () => {
     const bump = rectMask(300, 200, 150, 100, 200, 120);
     for (let y = 30; y < 40; y++) for (let x = 140; x < 160; x++) bump.data[y * 300 + x] = 1;
     expect(fitRectangle(bump, 2)).toBeNull();
+  });
+});
+
+describe('fitQuad', () => {
+  /** Kenarları dalgalı, elle çizilmiş gibi dörtgen: köşeler + dik yönde küçük salınım. */
+  const wavy = (corners: [number, number][], wave: number) => {
+    const m = createMask(400, 400);
+    for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) {
+      let inside = true;
+      for (let i = 0; i < 4 && inside; i++) {
+        const [ax, ay] = corners[i], [bx, by] = corners[(i + 1) % 4], l = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / l, uy = (by - ay) / l;
+        const along = (x - ax) * ux + (y - ay) * uy, depth = -(x - ax) * uy + (y - ay) * ux;
+        inside = depth > wave * (0.5 + 0.5 * Math.sin(along / 17 + i));
+      }
+      if (inside) m.data[y * 400 + x] = 1;
+    }
+    return m;
+  };
+  const limits = { bulge: 3, gap: 10, corner: 20, square: 1.5 };
+  const near = (q: { x: number; y: number }[], c: [number, number][], tol: number) => c.every(([x, y]) => q.some((p) => Math.hypot(p.x - x, p.y - y) < tol));
+
+  it('dalgalı kenarlı kartı dört köşeli gerçek dikdörtgen yapar', () => {
+    const corners: [number, number][] = [[60, 80], [340, 80], [340, 300], [60, 300]];
+    const q = fitQuad(wavy(corners, 6), limits)!;
+    expect(q.corners).toHaveLength(4);
+    expect(near(q.corners, corners, 7)).toBe(true);
+    expect(q.rect).not.toBeNull();
+  });
+
+  it('yamuk dörtgeni yamuk bırakır', () => {
+    const corners: [number, number][] = [[60, 100], [340, 70], [330, 300], [80, 330]];
+    const q = fitQuad(wavy(corners, 4), limits)!;
+    expect(near(q.corners, corners, 7)).toBe(true);
+    expect(q.rect).toBeNull();
+  });
+
+  it('daire, geniş yuvarlak köşeli ve girintili şekilleri dörtgen saymaz', () => {
+    const shape = (f: (x: number, y: number) => boolean) => { const m = createMask(400, 400); for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) if (f(x, y)) m.data[y * 400 + x] = 1; return m; };
+    expect(fitQuad(shape((x, y) => Math.hypot(x - 200, y - 200) < 140), limits)).toBeNull();
+    const rounded = shape((x, y) => { const dx = Math.max(0, Math.abs(x - 200) - 80), dy = Math.max(0, Math.abs(y - 200) - 60); return Math.hypot(dx, dy) < 60; });
+    expect(fitQuad(rounded, limits)).toBeNull();
+    expect(fitQuad(shape((x, y) => x > 60 && x < 340 && y > 80 && y < 300 && !(x > 180 && x < 230 && y < 130)), limits)).toBeNull();
   });
 });

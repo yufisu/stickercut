@@ -15,7 +15,7 @@ const minimal = {
 describe('project', () => {
   it('eksik alanları varsayılanlarla doldurur', () => {
     const p = parsePack(JSON.stringify(minimal));
-    expect(p.defaults).toEqual(DEFAULT_SETTINGS);
+    expect(parsePack(JSON.stringify({ ...minimal, version: 4 })).defaults).toEqual(DEFAULT_SETTINGS);
     expect(p.items[0]).toMatchObject({ rotationDeg: 0, printOnly: false, needsReview: false, matchScore: null, overrides: {} });
   });
 
@@ -50,7 +50,7 @@ describe('project', () => {
   it('effectiveSettings override’ları uygular', () => {
     const p = parsePack(JSON.stringify(minimal));
     p.items[0].overrides = { offsetMm: 1.5 };
-    expect(effectiveSettings(p, p.items[0])).toEqual({ ...DEFAULT_SETTINGS, offsetMm: 1.5 });
+    expect(effectiveSettings(p, p.items[0])).toEqual({ ...p.defaults, offsetMm: 1.5 });
   });
 
   it('birim dönüşümleri ve oran farkı', () => {
@@ -66,16 +66,16 @@ describe('project', () => {
     expect(nextItemId(p)).toBe('i2');
   });
 
-  it('v1 smoothing ayarını smoothMm’ye taşır, bilinmeyen alanları atar, sürümü 3 yapar', () => {
+  it('v1 smoothing ayarını smoothMm’ye taşır, bilinmeyen alanları atar, sürümü 4 yapar', () => {
     const v1 = { ...minimal, defaults: { smoothing: 0.5, offsetMm: 1, junk: 3 }, items: [{ ...minimal.items[0], overrides: { smoothing: 1, simplifyMm: 0.1 } }] };
     const p = parsePack(JSON.stringify(v1));
-    expect(p.version).toBe(3);
+    expect(p.version).toBe(4);
     expect(p.defaults.smoothMm).toBe(0.2);
     expect(p.defaults.offsetMm).toBe(1);
     expect(p.defaults.closingMm).toBe(DEFAULT_SETTINGS.closingMm);
     expect((p.defaults as unknown as Record<string, unknown>).junk).toBeUndefined();
     expect(p.items[0].overrides).toEqual({ smoothMm: 0.4, simplifyMm: 0.1 });
-    expect(JSON.parse(serializePack(p)).version).toBe(3);
+    expect(JSON.parse(serializePack(p)).version).toBe(4);
   });
 
   it('v3 öncesi kayıtta eski varsayılan 1.5 mm dikdörtgen köşesi 0 olur; v3 ve elle seçilmiş değerler korunur', () => {
@@ -85,6 +85,21 @@ describe('project', () => {
     expect(at(1, 1.5)).toBe(0);
     expect(at(2, 2)).toBe(2);
     expect(at(3, 1.5)).toBe(1.5);
+  });
+
+  it('v4 öncesi dosya kesimini kendi eski varsayılanlarıyla korur; yeni pack otomatik kapama kullanır', () => {
+    const old = parsePack(JSON.stringify({ ...minimal, version: 3 })).defaults;
+    expect(old).toMatchObject({ autoClosing: false, closingMm: 1, simplifyMm: 0.06, offsetMm: 0, whiteBorder: false });
+    expect(parsePack(JSON.stringify({ ...minimal, version: 3, defaults: { simplifyMm: 0.3, closingMm: 2 } })).defaults).toMatchObject({ autoClosing: false, closingMm: 2, simplifyMm: 0.3 });
+    expect(DEFAULT_SETTINGS).toMatchObject({ autoClosing: true, simplifyMm: 0.2 });
+    const again = parsePack(serializePack(parsePack(JSON.stringify({ ...minimal, version: 3 }))));
+    expect(again.defaults).toEqual(old);
+  });
+
+  it("öğeye özel sıkılık verilince o öğede otomatik kapama susar", () => {
+    const p = parsePack(JSON.stringify({ ...minimal, version: 4, items: [{ ...minimal.items[0], overrides: { closingMm: 2 } }, { ...minimal.items[0], id: 'i2' }] }));
+    expect(effectiveSettings(p, p.items[0])).toMatchObject({ autoClosing: false, closingMm: 2 });
+    expect(effectiveSettings(p, p.items[1]).autoClosing).toBe(true);
   });
 
   it('bölge öğesi: file null + geçerli region kabul edilir, bozuk rle reddedilir', () => {

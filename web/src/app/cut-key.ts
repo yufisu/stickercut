@@ -10,7 +10,7 @@ export function cutKey(pack: Pack, item: Item): string {
   const source = isRegionItem(item) ? `r:${item.region.bbox.w}x${item.region.bbox.h}:${item.region.rle.length}:${item.region.rle.slice(0, 64)}` : `f:${item.file}`;
   return [
     source, item.x, item.y, item.scale, item.rotationDeg, item.printOnly ? 1 : 0,
-    s.offsetMm, s.closingMm, s.cornerRadiusMm, s.rectCornerRadiusMm, s.smoothMm, s.simplifyMm, s.cornerAngleDeg,
+    s.offsetMm, s.autoClosing ? 'oto' : s.closingMm, s.cornerRadiusMm, s.rectCornerRadiusMm, s.smoothMm, s.simplifyMm, s.cornerAngleDeg,
     s.bridgeMm, s.minPartRatio, s.tightMm, s.alphaThreshold,
     pack.page.widthMm, pack.page.heightMm, pack.designSize.widthPx, pack.designSize.heightPx,
   ].join('|');

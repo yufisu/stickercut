@@ -125,7 +125,7 @@ export function* initPackSteps(files: LoadedFile[], opts: InitOptions = {}): Gen
   // Analiz rasteri küçültülmüşse bölge koordinatlarını orijinal tasarım pikseline çevir.
   const k = design.width / design.raster.width;
   const pack: Pack = {
-    version: 3,
+    version: 4,
     page: { widthMm, heightMm },
     designSize: { widthPx: design.width, heightPx: design.height },
     files: { design: design.name, background: background.name },
@@ -238,6 +238,7 @@ export function cutOptionsFor(s: Settings, pxPerMm: number): CutShapeOptions {
     pxPerMm: round(pxPerMm, 4),
     alphaThreshold: finite(s.alphaThreshold, d.alphaThreshold, 1, 255),
     offsetMm: finite(s.offsetMm, d.offsetMm),
+    autoClosing: s.autoClosing !== false,
     closingMm: finite(s.closingMm, d.closingMm, 0, 20),
     cornerRadiusMm: finite(s.cornerRadiusMm, d.cornerRadiusMm, 0, 20),
     rectCornerRadiusMm: finite(s.rectCornerRadiusMm, d.rectCornerRadiusMm, 0, 50),

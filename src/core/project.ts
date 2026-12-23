@@ -5,7 +5,9 @@ export interface Settings {
   offsetMm: number;
   whiteBorder: boolean;
   strokeWidthPt: number;
-  /** Sıkılık: 2r'den dar girintiler köprülenir (mm). */
+  /** Girintilerin ne kadar köprüleneceğini araç seçer (az nokta, az fazladan beyaz); kapalıyken `closingMm` geçerli. */
+  autoClosing: boolean;
+  /** Sıkılık: 2r'den dar girintiler köprülenir (mm). `autoClosing` kapalıyken geçerli. */
   closingMm: number;
   /** Dışbükey köşe yuvarlama (mm); yalnızca max(0, offset)'ten büyükse etkili. */
   cornerRadiusMm: number;
@@ -32,11 +34,12 @@ export const DEFAULT_SETTINGS: Settings = {
   offsetMm: 0,
   whiteBorder: false,
   strokeWidthPt: 1,
+  autoClosing: true,
   closingMm: 1,
   cornerRadiusMm: 0,
   rectCornerRadiusMm: 0,
   smoothMm: 0.2,
-  simplifyMm: 0.06,
+  simplifyMm: 0.2,
   cornerAngleDeg: 0,
   bridgeMm: 2,
   minPartRatio: 0.01,
@@ -44,6 +47,9 @@ export const DEFAULT_SETTINGS: Settings = {
   tightMm: 0.3,
   alphaThreshold: 128,
 };
+
+/** v4 öncesi dosyalarda yazılı olmayan alanlar: kayıtlı pack'in kesimi açılınca değişmesin. */
+const LEGACY_SETTINGS: Settings = { ...DEFAULT_SETTINGS, autoClosing: false, simplifyMm: 0.06 };
 
 export interface CutPreset { id: string; name: string; blurb: string; settings: Partial<Settings> }
 /** Kurulum ekranındaki kesim stili presetleri. */
@@ -81,11 +87,14 @@ export function itemLabel(i: Item): string {
   return i.file === null ? `bölge ${i.id}` : (i.file.split('/').pop() ?? i.file);
 }
 
-/** v3: dikdörtgen köşe yarıçapı varsayılanı 1.5 → 0 mm (düz kenarlı şekiller sivri köşeli kesilir). */
-export const PACK_VERSION = 3;
+/**
+ * v3: dikdörtgen köşe yarıçapı varsayılanı 1.5 → 0 mm (düz kenarlı şekiller sivri köşeli kesilir).
+ * v4: `autoClosing` eklendi, sadeleştirme varsayılanı 0.06 → 0.2 mm; eski dosyalar kendi değerleriyle açılır.
+ */
+export const PACK_VERSION = 4;
 
 export interface Pack {
-  version: 3;
+  version: 4;
   page: { widthMm: number; heightMm: number };
   designSize: { widthPx: number; heightPx: number };
   files: { design: string; background: string };
@@ -105,7 +114,10 @@ export class PackError extends Error {
 export const nfc = (s: string): string => s.normalize('NFC');
 
 export function effectiveSettings(pack: Pack, item: Item): Settings {
-  return { ...pack.defaults, ...item.overrides };
+  const s = { ...pack.defaults, ...item.overrides };
+  // Öğeye özel sıkılık elle seçilmiştir; otomatik onu ezmesin.
+  if (item.overrides.closingMm !== undefined && item.overrides.autoClosing === undefined) s.autoClosing = false;
+  return s;
 }
 
 export function mmPerDesignPx(pack: Pack): { x: number; y: number } {
@@ -140,6 +152,7 @@ export function migrateSettings(raw: unknown): Partial<Settings> {
   const out: Partial<Settings> = {};
   for (const k of NUMERIC_KEYS) if (isNum(raw[k])) out[k] = raw[k];
   if (typeof raw.whiteBorder === 'boolean') out.whiteBorder = raw.whiteBorder;
+  if (typeof raw.autoClosing === 'boolean') out.autoClosing = raw.autoClosing;
   if (out.smoothMm === undefined && isNum(raw.smoothing)) out.smoothMm = Math.round(0.4 * Math.max(0, Math.min(1, raw.smoothing)) * 1000) / 1000;
   return out;
 }
@@ -159,7 +172,7 @@ export function parsePack(text: string): Pack {
   try { raw = JSON.parse(text); } catch (e) { throw new PackError([`JSON okunamadı: ${(e as Error).message}`]); }
   const problems: string[] = [];
   if (!isObj(raw)) throw new PackError(['Kök bir nesne olmalı']);
-  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) problems.push('version 1, 2 ya da 3 olmalı');
+  if (typeof raw.version !== 'number' || ![1, 2, 3, 4].includes(raw.version)) problems.push('version 1, 2, 3 ya da 4 olmalı');
   const page = isObj(raw.page) ? raw.page : {};
   const size = isObj(raw.designSize) ? raw.designSize : {};
   const files = isObj(raw.files) ? raw.files : {};
@@ -205,15 +218,15 @@ export function parsePack(text: string): Pack {
   });
   if (problems.length) throw new PackError(problems);
   const pack: Pack = {
-    version: 3,
+    version: 4,
     page: { widthMm: page.widthMm as number, heightMm: page.heightMm as number },
     designSize: { widthPx: size.widthPx as number, heightPx: size.heightPx as number },
     files: { design: nfc(files.design as string), background: nfc(files.background as string) },
-    defaults: { ...DEFAULT_SETTINGS, ...migrateSettings(raw.defaults) },
+    defaults: { ...((raw.version as number) < 4 ? LEGACY_SETTINGS : DEFAULT_SETTINGS), ...migrateSettings(raw.defaults) },
     items: [],
   };
   // v3 öncesinde 1.5 mm yalnızca varsayılandı; eski kayıtlar da dikdörtgenleri sivri köşeyle kessin.
-  if (raw.version !== 3 && pack.defaults.rectCornerRadiusMm === 1.5) pack.defaults.rectCornerRadiusMm = DEFAULT_SETTINGS.rectCornerRadiusMm;
+  if ((raw.version as number) < 3 && pack.defaults.rectCornerRadiusMm === 1.5) pack.defaults.rectCornerRadiusMm = DEFAULT_SETTINGS.rectCornerRadiusMm;
   for (const item of items) {
     if (!item.id) item.id = nextItemId(pack);
     pack.items.push(item);

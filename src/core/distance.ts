@@ -28,20 +28,21 @@ function edt1d(f: Float64Array, n: number, d: Float64Array, v: Int32Array, z: Fl
 
 /** Her piksel için en yakın dolu piksele kare uzaklık (dolu pikselde 0). Tam sayılar Float32'de kesindir. */
 export function squaredDistance(m: Mask): Float32Array {
-  const { width: w, height: h } = m;
-  const grid = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) grid[i] = m.data[i] ? 0 : INF;
-  const n = Math.max(w, h);
-  const f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
-  for (let x = 0; x < w; x++) {
-    for (let y = 0; y < h; y++) f[y] = grid[y * w + x];
-    edt1d(f, h, d, v, z);
-    for (let y = 0; y < h; y++) grid[y * w + x] = d[y];
-  }
+  const { width: w, height: h, data } = m, FAR = w + h;
+  // Sütun boyunca uzaklık iki süpürmeyle bulunur (satır satır gezildiği için bellek dostu)…
+  const column = new Int32Array(w * h);
+  for (let i = 0; i < w * h; i++) column[i] = data[i] ? 0 : i < w ? FAR : Math.min(FAR, column[i - w] + 1);
+  for (let i = w * (h - 1) - 1; i >= 0; i--) if (column[i + w] + 1 < column[i]) column[i] = column[i + w] + 1;
+  // …satır boyunca en yakını parabol zarfı seçer.
+  const grid = new Float32Array(w * h), f = new Float64Array(w), d = new Float64Array(w), v = new Int32Array(w), z = new Float64Array(w + 1);
   for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) f[x] = grid[y * w + x];
+    const row = y * w;
+    let any = false, flat = true;
+    for (let x = 0; x < w; x++) { const c = column[row + x]; f[x] = c >= FAR ? INF : c * c; if (c < FAR) any = true; if (c) flat = false; }
+    if (flat) continue;
+    if (!any) { grid.fill(INF, row, row + w); continue; }
     edt1d(f, w, d, v, z);
-    for (let x = 0; x < w; x++) grid[y * w + x] = d[x];
+    for (let x = 0; x < w; x++) grid[row + x] = d[x];
   }
   return grid;
 }

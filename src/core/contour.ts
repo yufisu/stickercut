@@ -1,12 +1,13 @@
 import { type Mask, type Raster, fillHoles, largestComponent, labelComponents, maskArea } from './raster';
-import { signedDistance, thresholdField, closeMask, squaredDistance } from './distance';
+import { signedDistance, thresholdField, closeMask, squaredDistance, invertMask } from './distance';
 import {
   alphaCoverage, coverageFromMask, selectParts, bridgeParts, isoContour, roundedRect, maskOutline, decodeRle,
-  fitRectangle, rectFitPath,
+  fitRectangle, rectFitPath, fitQuad, offsetPolygon,
 } from './shape';
-import { transformPoints, flattenClosedPath, type Pt, type Affine } from './geometry';
+import { transformPoints, flattenClosedPath, type Coord, type Pt, type Affine } from './geometry';
 import type { RegionSource } from './project';
 import { resampleClosed, gaussianClosed, tangentsClosed, detectCorners, fitG1Closed, selfIntersects } from './spline';
+import { planMinimal } from './min-fit';
 
 export interface CutShapeOptions {
   /** Kaynak raster pikseli / mm (öğenin baskı ölçeğinde). */
@@ -14,6 +15,8 @@ export interface CutShapeOptions {
   alphaThreshold: number;
   /** İşaretli; pozitif dışarı. */
   offsetMm: number;
+  /** Sıkılığı araç seçer: girintileri köprülemenin kazandırdığı noktayla eklediği alanı tartar. `closingMm` yok sayılır. */
+  autoClosing?: boolean;
   /** Sıkılık: 2r'den dar girintiler köprülenir. */
   closingMm: number;
   /** Dışbükey köşe yuvarlama; yalnızca max(0, offset)'ten büyükse etkili. */
@@ -141,11 +144,11 @@ export function regionOutline(region: RegionSource): Pt[] {
 
 interface WorkGrid { f: number; padPx: number; pxPerMmW: number }
 
-/** Çalışma çözünürlüğü: 32 px/mm, 1024 px tavan, asla büyütme; en büyük yarıçap kadar pad. */
+/** Çalışma çözünürlüğü: 32 px/mm, 1024 px tavan (kesim payı varsa 768 yeter), asla büyütme; en büyük yarıçap kadar pad. */
 function workGrid(long: number, o: CutShapeOptions): WorkGrid {
-  const padMm = Math.max(o.closingMm, o.bridgeMm, Math.max(0, o.offsetMm), o.cornerRadiusMm, 0) + 0.1;
+  const padMm = Math.max(o.autoClosing ? Math.max(...closingChoices(o.offsetMm)) : o.closingMm, o.bridgeMm, Math.max(0, o.offsetMm), o.cornerRadiusMm, 0) + 0.1;
   const padRaw = padMm * o.pxPerMm;
-  const target = Math.min(o.maxWorkSize ?? 1024, (o.workPxPerMm ?? 32) * (long / o.pxPerMm + 2 * padMm));
+  const target = Math.min(o.maxWorkSize ?? (o.autoClosing && o.offsetMm >= 0.5 ? 768 : 1024), (o.workPxPerMm ?? 32) * (long / o.pxPerMm + 2 * padMm));
   const f = Math.min(1, target / (long + 2 * padRaw));
   return { f, padPx: Math.ceil(padRaw * f), pxPerMmW: o.pxPerMm * f };
 }
@@ -194,6 +197,49 @@ function measureClearance(art: Mask, path: Pt[], grid: WorkGrid, o: CutShapeOpti
   return { minMm: min / grid.pxPerMmW, insideRatio: flat.length ? inside / flat.length : 0, worst };
 }
 
+/**
+ * Otomatik sıkılıkta denenen kapama yarıçapları (mm). Kesimin iç bükeyi en az (kapama − ofset) yarıçaplıdır; ilki
+ * makinenin dönebileceği en dar iç bükeyi verir. Beyaz kenar yoksa girintide zemin görüneceği için üst sınır düşüktür.
+ */
+function closingChoices(offsetMm: number): number[] {
+  const o = Math.max(0, offsetMm);
+  return (o >= 0.5 ? [0.8, 1.5, 3, 5] : [0.8, 1.5, 2.5]).map((c) => o + c);
+}
+/** Kesime eklenen alanın (kesim alanına oranı) nokta cinsinden bedeli. */
+const extraAreaCost = (offsetMm: number) => 30 + 60 * (1 - Math.min(1, Math.max(0, offsetMm)));
+/** Nokta tahmininin (planMinimal) gerçek sayının üstünde kalabileceği pay. */
+const ESTIMATE_ERROR = 2;
+/** Kesim makinesinin rahat döndüğü en küçük yarıçap ve sığmayan sivri şekiller için gevşetilmiş halleri (mm). */
+const MIN_RADII = [0.5, 0.25, 0.12];
+
+interface Outline { points: Coord[]; area: number; others: number[] }
+
+/** Çizimin ofsetli hattını `closing` kadar kapatılmış olarak çıkarır (hepsi çalışma pikseli). */
+function closedOutline(reach2: Float32Array, w: number, h: number, closing: number, offset: number): Outline {
+  // Kapalı şeklin ofsetlisi = c kadar genişletilmişin tümleyenine en az (c − ofset) uzak noktalar.
+  const c = Math.round(closing - 0.5) + 0.5; // yarım piksel: düz kenarda eşik tam piksel sınırına gelir
+  const grown = fillHoles(thresholdField(reach2, w, h, c * c)), inner = squaredDistance(invertMask(grown));
+  for (let i = 0; i < inner.length; i++) inner[i] = -Math.sqrt(inner[i]);
+  const iso = isoContour(inner, w, h, offset - c);
+  return { points: iso.points, area: iso.area, others: iso.otherAreas };
+}
+
+/** Kontur örneklerini eşit aralar ve Gauss ile yumuşatır; kendini kesiyorsa σ düşürülür. */
+function smoothOutline(points: Coord[], step: number, sigma: number): { points: Coord[]; sigma: number } {
+  const resampled = resampleClosed(points, step);
+  let s = Math.max(sigma, 1), smooth = gaussianClosed(resampled, s / step);
+  while (s > 1 && selfIntersects(smooth)) {
+    s = Math.max(1, s / 2);
+    smooth = gaussianClosed(resampled, s / step);
+  }
+  return { points: smooth, sigma: s };
+}
+
+/** Sapma sınırı (mm): dışarı `simplifyMm` kadar serbest, çizime doğru ofsetin beşte birinden (en az 0.05) fazla değil. */
+function tolerances(o: CutShapeOptions): { inward: number; outward: number } {
+  return { outward: o.simplifyMm, inward: Math.min(o.simplifyMm, Math.max(0.05, 0.2 * o.offsetMm)) };
+}
+
 /** Çalışma ızgarasındaki (pad'li) maskeden kesim yolu üretir; sonuç çalışma pikselindedir. */
 function cutFromWork(m0: Mask, grid: WorkGrid, o: CutShapeOptions, started: number): CutShape {
   const { width: w, height: h } = m0;
@@ -201,70 +247,102 @@ function cutFromWork(m0: Mask, grid: WorkGrid, o: CutShapeOptions, started: numb
   const parts = selectParts(m0, o.minPartRatio);
   if (!parts.kept) throw new StickerError('EMPTY', 'Bu PNG tamamen şeffaf, kesilecek bir şekil yok.');
   const art = fillHoles(parts.mask); // çizim silüeti
-  const offsetPx = px(o.offsetMm);
+  const offsetPx = px(o.offsetMm), cornerPx = px(o.cornerRadiusMm);
+  let dropped = parts.droppedRatio, bridged = 0;
+  const finish = (path: Pt[]): CutShape => ({
+    points: path, extraPartsRatio: dropped, partsBridged: bridged, clearance: measureClearance(art, path, grid, o),
+    stats: { anchors: path.length, lines: countLines(path), workSize: Math.max(w, h), ms: performance.now() - started },
+  });
 
   // Düz kenarlı dikdörtgen (kart, fotoğraf; döndürülmüş de olabilir): 4 köşe noktası, düz kenar.
   const rect = fitRectangle(art, Math.max(px(0.15), 1.5));
   if (rect) {
     const path = rectFitPath(rect, offsetPx, px(o.rectCornerRadiusMm));
     if (!path.length) throw new StickerError('OFFSET_EMPTY', 'İçe ofset sticker boyutundan büyük; kesim çizgisi oluşturulamadı.');
-    return {
-      points: path, extraPartsRatio: parts.droppedRatio, partsBridged: 0, clearance: measureClearance(art, path, grid, o),
-      stats: { anchors: path.length, lines: countLines(path), workSize: Math.max(w, h), ms: performance.now() - started },
-    };
+    return finish(path);
   }
 
-  let dropped = parts.droppedRatio, bridged = 0;
-  const closingPx = px(o.closingMm);
-  let shape = closingPx >= 0.5 ? closeMask(art, closingPx) : art;
-  if (labelComponents(shape).areas.length > 2) {
-    const bridgePx = px(o.bridgeMm);
-    if (bridgePx > 0) {
-      const b = bridgeParts(shape, bridgePx);
-      shape = b.mask; bridged = b.bridged; dropped = Math.max(dropped, b.droppedRatio);
-    }
+  const roundsCorners = cornerPx > Math.max(0, offsetPx) + 0.5, auto = !!o.autoClosing && !roundsCorners;
+  if (auto) {
+    // Elle çizilmiş kart: kenar dalgası kesim payının üçte birini geçmiyorsa dört köşe yeter.
+    const margin = Math.min(1, Math.max(0, o.offsetMm));
+    const quad = fitQuad(art, { bulge: px(Math.max(0.05, 0.35 * margin)), gap: px(0.4 + 0.8 * margin), corner: px(0.8 + 1.7 * margin), square: 1.5 });
+    if (quad) return finish(quad.rect ? rectFitPath(quad.rect, offsetPx, px(o.rectCornerRadiusMm)) : offsetPolygon(quad.corners, offsetPx));
+  }
+
+  const closingPx = auto ? px(1) : px(o.closingMm);
+  let shape = art;
+  if (!auto || labelComponents(art).areas.length > 2) {
+    if (closingPx >= 0.5) shape = closeMask(art, closingPx);
     if (labelComponents(shape).areas.length > 2) {
-      const lc = largestComponent(shape);
-      dropped = Math.max(dropped, lc.otherAreas.reduce((a, b) => Math.max(a, b), 0) / lc.area);
-      shape = lc.mask;
+      const bridgePx = px(o.bridgeMm);
+      if (bridgePx > 0) {
+        const b = bridgeParts(shape, bridgePx);
+        shape = b.mask; bridged = b.bridged; dropped = Math.max(dropped, b.droppedRatio);
+      }
+      if (labelComponents(shape).areas.length > 2) {
+        const lc = largestComponent(shape);
+        dropped = Math.max(dropped, lc.otherAreas.reduce((a, b) => Math.max(a, b), 0) / lc.area);
+        shape = lc.mask;
+      }
     }
+    shape = fillHoles(shape);
   }
-  shape = fillHoles(shape);
-  const sdf = signedDistance(shape);
-  const cornerPx = px(o.cornerRadiusMm);
-  let iso;
-  if (cornerPx > Math.max(0, offsetPx) + 0.5) {
-    const eroded = thresholdField(sdf, w, h, offsetPx - cornerPx);
-    if (!maskArea(eroded)) throw new StickerError('OFFSET_EMPTY', 'İçe ofset ve köşe yuvarlama şekli tamamen siliyor; değerleri azaltın.');
-    const d = squaredDistance(eroded);
-    for (let i = 0; i < d.length; i++) d[i] = Math.sqrt(d[i]);
-    iso = isoContour(d, w, h, cornerPx);
+
+  // Dışarı sapma içeri sapmadan serbestse hat farkın yarısı kadar dışarı alınır; uydurma iki yana eşit çalışır.
+  const allowed = tolerances(o), free = o.cornerAngleDeg > 0 ? 0 : (allowed.outward - allowed.inward) / 2;
+  const tolerance = o.cornerAngleDeg > 0 ? o.simplifyMm : (allowed.outward + allowed.inward) / 2;
+  const level = offsetPx + px(free);
+  let outlines: Outline[];
+  if (auto) {
+    const reach2 = squaredDistance(shape);
+    outlines = closingChoices(o.offsetMm).map((c) => closedOutline(reach2, w, h, px(c), level)).filter((q) => q.points.length > 0);
   } else {
-    iso = isoContour(sdf, w, h, offsetPx);
+    const sdf = signedDistance(shape);
+    let field: Float32Array = sdf, at = level;
+    if (roundsCorners) {
+      const eroded = thresholdField(sdf, w, h, offsetPx - cornerPx);
+      if (!maskArea(eroded)) throw new StickerError('OFFSET_EMPTY', 'İçe ofset ve köşe yuvarlama şekli tamamen siliyor; değerleri azaltın.');
+      field = squaredDistance(eroded);
+      for (let i = 0; i < field.length; i++) field[i] = Math.sqrt(field[i]);
+      at = cornerPx + px(free);
+    }
+    const iso = isoContour(field, w, h, at);
+    outlines = iso.points.length ? [{ points: iso.points, area: iso.area, others: iso.otherAreas }] : [];
   }
-  if (!iso.points.length) throw new StickerError('OFFSET_EMPTY', 'İçe ofset sticker şeklini tamamen siliyor; değeri azaltın.');
-  const extraPartsRatio = Math.max(dropped, iso.otherAreas.reduce((a, b) => Math.max(a, b), 0) / iso.area);
+  if (!outlines.length) throw new StickerError('OFFSET_EMPTY', 'İçe ofset sticker şeklini tamamen siliyor; değeri azaltın.');
 
-  // Vektör aşaması
-  const step = Math.max(px(0.1), 1);
-  const resampled = resampleClosed(iso.points, step);
-  let sigmaPx = Math.max(px(o.smoothMm), 1);
-  let smooth = gaussianClosed(resampled, sigmaPx / step);
-  while (sigmaPx > 1 && selfIntersects(smooth)) {
-    sigmaPx = Math.max(1, sigmaPx / 2);
-    smooth = gaussianClosed(resampled, sigmaPx / step);
+  // Vektör aşaması (milimetre): en az nokta isteyen hat, eklediği alanın bedeliyle birlikte
+  const step = Math.max(px(0.1), 1), toPx = (p: Coord): Coord => ({ x: px(p.x), y: px(p.y) });
+  const smallest = Math.min(...outlines.map((q) => q.area));
+  const plans = outlines.map((outline) => {
+    const smooth = smoothOutline(outline.points, step, px(o.smoothMm));
+    const plan = o.cornerAngleDeg > 0 ? null : planMinimal(smooth.points.map((p) => ({ x: p.x / grid.pxPerMmW, y: p.y / grid.pxPerMmW })), Math.max(tolerance, 0.3 / grid.pxPerMmW));
+    return { outline, smooth, plan, cost: (plan?.nodes ?? 0) + extraAreaCost(o.offsetMm) * (outline.area / smallest - 1) };
+  }).sort((a, b) => a.cost - b.cost);
+  const partsOf = (q: Outline) => { dropped = Math.max(dropped, q.others.reduce((a, b) => Math.max(a, b), 0) / q.area); };
+  for (const minRadius of MIN_RADII) {
+    let best: { path: Pt[]; outline: Outline; cost: number } | null = null;
+    // Tahmin bir iki nokta yanılabilir: ilk iki aday gerçekten uydurulup karşılaştırılır.
+    for (const { outline, plan, cost } of plans.slice(0, minRadius === MIN_RADII[0] ? 2 : 1)) {
+      if (best && cost - ESTIMATE_ERROR >= best.cost) break;
+      const fit = plan?.fit(minRadius);
+      if (!plan || !fit) continue;
+      const real = cost - plan.nodes + fit.path.length;
+      if (!best || real < best.cost) best = { path: fit.path, outline, cost: real };
+    }
+    if (!best) continue;
+    partsOf(best.outline);
+    return finish(best.path.map((p) => ({ ...toPx(p), ...(p.handleIn ? { handleIn: toPx(p.handleIn) } : {}), ...(p.handleOut ? { handleOut: toPx(p.handleOut) } : {}) })));
   }
-  const tangents = tangentsClosed(smooth);
+
+  // Köşe koruma açık ya da en az noktalı çözüm bulunamadı: açgözlü uydurma her zaman sonuç verir.
+  const { outline, smooth } = plans[0], tangents = tangentsClosed(smooth.points);
   const rRound = Math.max(offsetPx, cornerPx, closingPx, 0);
-  const reach = Math.ceil((Math.max(rRound * Math.PI / 2, px(0.5)) + 2 * sigmaPx) / step);
-  const corners = o.cornerAngleDeg > 0 ? detectCorners(smooth, tangents, o.cornerAngleDeg, reach, 3 * rRound + step) : [];
-  const tolerance = Math.max(px(o.simplifyMm), 0.3);
-  const path = fitG1Closed(smooth, tangents, tolerance, corners);
-
-  return {
-    points: path, extraPartsRatio, partsBridged: bridged, clearance: measureClearance(art, path, grid, o),
-    stats: { anchors: path.length, lines: countLines(path), workSize: Math.max(w, h), ms: performance.now() - started },
-  };
+  const reach = Math.ceil((Math.max(rRound * Math.PI / 2, px(0.5)) + 2 * smooth.sigma) / step);
+  const corners = o.cornerAngleDeg > 0 ? detectCorners(smooth.points, tangents, o.cornerAngleDeg, reach, 3 * rRound + step) : [];
+  partsOf(outline);
+  return finish(fitG1Closed(smooth.points, tangents, Math.max(px(tolerance), 0.3), corners));
 }
 
 function toSource(shape: CutShape, grid: WorkGrid): CutShape {

@@ -197,6 +197,26 @@ function convexHull(pts: [number, number][]): [number, number][] {
   return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
 
+/** Dışbükey gövdeyi çevreleyen en küçük alanlı dikdörtgen (kenarlarından biri gövdenin bir kenarına yaslanır). */
+function minAreaRect(hull: [number, number][]): { rect: RectFit | null; area: number } {
+  let best: RectFit | null = null, bestArea = Infinity;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i], b = hull[(i + 1) % hull.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len === 0) continue;
+    const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
+    let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity;
+    for (const [x, y] of hull) {
+      const u = x * ux + y * uy, v = -x * uy + y * ux;
+      if (u < umin) umin = u; if (u > umax) umax = u;
+      if (v < vmin) vmin = v; if (v > vmax) vmax = v;
+    }
+    const rectArea = (umax - umin) * (vmax - vmin);
+    if (rectArea < bestArea - 1e-9) { bestArea = rectArea; best = { ux, uy, umin, umax, vmin, vmax }; }
+  }
+  return { rect: best, area: bestArea };
+}
+
 /**
  * Silüet düz kenarlı bir dikdörtgense (döndürülmüş olabilir) en küçük alanlı çevreleyen dikdörtgeni döndürür, değilse null.
  * Ölçüt: alan dikdörtgenin ≥ %97'si ve satır/sütun uç piksellerinin hepsi dikdörtgen kenarına `tolPx`'ten yakın.
@@ -226,21 +246,7 @@ export function fitRectangle(m: Mask, tolPx: number): RectFit | null {
   }
   const hull = convexHull(pts);
   if (hull.length < 3) return null;
-  let best: RectFit | null = null, bestArea = Infinity;
-  for (let i = 0; i < hull.length; i++) {
-    const a = hull[i], b = hull[(i + 1) % hull.length];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len === 0) continue;
-    const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
-    let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity;
-    for (const [x, y] of hull) {
-      const u = x * ux + y * uy, v = -x * uy + y * ux;
-      if (u < umin) umin = u; if (u > umax) umax = u;
-      if (v < vmin) vmin = v; if (v > vmax) vmax = v;
-    }
-    const rectArea = (umax - umin) * (vmax - vmin);
-    if (rectArea < bestArea - 1e-9) { bestArea = rectArea; best = { ux, uy, umin, umax, vmin, vmax }; }
-  }
+  const { rect: best, area: bestArea } = minAreaRect(hull);
   if (!best || area < 0.97 * bestArea) return null;
   const { ux, uy, umin, umax, vmin, vmax } = best;
   // Piksel merkezi kenardan 0.5 px (eğik kenarda merdivenle ~0.7 px) içeride durur.
@@ -253,6 +259,85 @@ export function fitRectangle(m: Mask, tolPx: number): RectFit | null {
   for (let y = 0; y < h; y++) if (rowMin[y] >= 0 && (off(rowMin[y], y) > limit || off(rowMax[y], y) > limit)) return null;
   for (let x = 0; x < w; x++) if (colMin[x] >= 0 && (off(x, colMin[x]) > limit || off(x, colMax[x]) > limit)) return null;
   return best;
+}
+
+export interface QuadLimits {
+  /** Çizim kenar doğrusunun dışına en çok bu kadar taşabilir. */
+  bulge: number;
+  /** Çizimin kenarı doğrudan en çok bu kadar içeride kalabilir; kısa kenarın yirmide birini de geçemez. */
+  gap: number;
+  /** Köşe ile çizim arasındaki en büyük uzaklık (daha yuvarlak köşeli kart yuvarlak kesilir); kısa kenarın onda birini de geçemez. */
+  corner: number;
+  /** Köşeleri 90°'ye bu kadar yakınsa gerçek dikdörtgen yapılır. */
+  square: number;
+}
+/** Saat yönünde dört köşe; `rect` köşeler dik ise. */
+export interface QuadFit { corners: Coord[]; rect: RectFit | null }
+
+/**
+ * Elle çizilmiş kart: kenarları dalgalı ama dört düz kenarla çevrilebilen silüet. fitRectangle'dan farkı, sapmayı
+ * piksel düzeyinde değil kesim payı düzeyinde ölçmesi; dalganın her kıvrımını izlemek yerine dört nokta yeter.
+ */
+export function fitQuad(m: Mask, o: QuadLimits): QuadFit | null {
+  const edge = maskOutline(largestComponent(m).mask);
+  if (edge.length < 64) return null;
+  const { rect } = minAreaRect(convexHull(edge.map((p) => [p.x, p.y])));
+  if (!rect) return null;
+  const W = rect.umax - rect.umin, H = rect.vmax - rect.vmin;
+  const short = Math.min(W, H), gap = Math.min(o.gap, 0.05 * short), corner = Math.min(o.corner, 0.1 * short);
+  // Dikdörtgenin kendi ekseninde: kenarlar sırayla üst, sağ, alt, sol; dış yön normal.
+  const local = edge.map((p) => ({ x: p.x * rect.ux + p.y * rect.uy - rect.umin, y: -p.x * rect.uy + p.y * rect.ux - rect.vmin }));
+  const sides: Coord[][] = [[], [], [], []];
+  for (const p of local) {
+    const d = [p.y, W - p.x, H - p.y, p.x], k = d.indexOf(Math.min(...d)), along = k % 2 ? p.y / H : p.x / W;
+    if (along > 0.12 && along < 0.88) sides[k].push(p);
+  }
+  if (sides.some((s, k) => s.length < 0.5 * (k % 2 ? H : W))) return null;
+  // Kenar doğrusu: yön açısı (0 = eksene paralel) ve dış normal yönünde konum
+  const outward = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+  const angles = sides.map((s, k) => {
+    const mx = s.reduce((a, p) => a + p.x, 0) / s.length, my = s.reduce((a, p) => a + p.y, 0) / s.length;
+    let num = 0, den = 0;
+    for (const p of s) { const [t, n] = k % 2 ? [p.y - my, p.x - mx] : [p.x - mx, p.y - my]; num += t * n; den += t * t; }
+    return Math.atan(num / den) * (k % 2 ? -1 : 1);
+  });
+  const mean = (angles[0] * W + angles[2] * W + angles[1] * H + angles[3] * H) / (2 * (W + H));
+  const square = angles.every((a) => Math.abs(a - mean) * (180 / Math.PI) <= o.square);
+  const lines = sides.map((s, k) => {
+    const a = outward[k] + (square ? mean : angles[k]), nx = Math.cos(a), ny = Math.sin(a);
+    const depth = s.map((p) => p.x * nx + p.y * ny).sort((p, q) => p - q);
+    // Doğru, dalganın ortasında durur; ama çizimin hiçbir yeri dışarı `bulge`dan fazla taşmaz.
+    let far = -Infinity;
+    for (const p of local) far = Math.max(far, p.x * nx + p.y * ny);
+    return { nx, ny, d: Math.max(depth[depth.length >> 1], far - o.bulge) };
+  });
+  for (const [k, s] of sides.entries()) for (const p of s) if (lines[k].d - (p.x * lines[k].nx + p.y * lines[k].ny) > gap) return null;
+  const corners = lines.map((q, k) => {
+    const p = lines[(k + 3) % 4], det = p.nx * q.ny - p.ny * q.nx;
+    return { x: (p.d * q.ny - q.d * p.ny) / det, y: (q.d * p.nx - p.d * q.nx) / det };
+  });
+  for (const c of corners) if (!(Math.min(...local.map((p) => Math.hypot(p.x - c.x, p.y - c.y))) <= corner)) return null;
+  const back = (p: Coord): Coord => { const u = p.x + rect.umin, v = p.y + rect.vmin; return { x: u * rect.ux - v * rect.uy, y: u * rect.uy + v * rect.ux }; };
+  let straight: RectFit | null = null;
+  if (square) {
+    const c = Math.cos(mean), s = Math.sin(mean), ux = rect.ux * c - rect.uy * s, uy = rect.uy * c + rect.ux * s;
+    const us = corners.map(back).map((p) => p.x * ux + p.y * uy), vs = corners.map(back).map((p) => -p.x * uy + p.y * ux);
+    straight = { ux, uy, umin: Math.min(...us), umax: Math.max(...us), vmin: Math.min(...vs), vmax: Math.max(...vs) };
+  }
+  return { corners: corners.map(back), rect: straight };
+}
+
+/** Saat yönündeki dışbükey çokgenin kenarlarını `offset` kadar dışarı taşır. */
+export function offsetPolygon(corners: Coord[], offset: number): Coord[] {
+  const n = corners.length;
+  const lines = corners.map((a, i) => {
+    const b = corners[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y), nx = (b.y - a.y) / l, ny = -(b.x - a.x) / l;
+    return { nx, ny, d: a.x * nx + a.y * ny + offset };
+  });
+  return lines.map((q, i) => {
+    const p = lines[(i + n - 1) % n], det = p.nx * q.ny - p.ny * q.nx;
+    return { x: (p.d * q.ny - q.d * p.ny) / det, y: (q.d * p.nx - p.d * q.nx) / det };
+  });
 }
 
 /** Bulunan dikdörtgenin kesim yolu: `offset` kadar genişler, `radius` 0 ise 4 sivri köşe ve düz kenar. */

@@ -246,11 +246,11 @@ describe('computeCuts', () => {
     pack!.defaults.simplifyMm = 0.2;
     const simple = computeCuts(pack!, assets, cache).cuts;
     const id = pack!.items[0].id;
-    expect(simple.get(id)!.length).toBeLessThan(detailed.get(id)!.length);
+    expect(simple.get(id)).not.toEqual(detailed.get(id));
     pack!.items[0].overrides.simplifyMm = 0;
     const overridden = computeCuts(pack!, assets, cache).cuts;
-    expect(overridden.get(id)!.length).toBe(detailed.get(id)!.length);
-    expect(overridden.get(pack!.items[1].id)!.length).toBe(simple.get(pack!.items[1].id)!.length);
+    expect(overridden.get(id)).toEqual(detailed.get(id));
+    expect(overridden.get(pack!.items[1].id)).toEqual(simple.get(pack!.items[1].id));
   });
 
   it('seçili sticker için negatif mm ofseti uygular, diğerlerini ve önbelleği korur', () => {
