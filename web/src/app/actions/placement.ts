@@ -3,6 +3,8 @@ import { engine } from '../../engine/engine';
 import { presetById } from '../presets';
 import { runJob, toast } from './jobs';
 import { openDocument, adoptFile } from './files';
+import { onceCutsSettled } from './cuts';
+import { arrangeNow } from './arrange';
 
 /** Kurulum ekranındaki "Yerleştir": eşleştirme worker'da ilerlemeli çalışır. */
 export async function place(): Promise<boolean> {
@@ -27,5 +29,6 @@ export async function place(): Promise<boolean> {
   const preset = presetById(store.presetId.value);
   if (preset) Object.assign(res.pack.defaults, preset.settings);
   openDocument(res.pack, res.messages);
+  onceCutsSettled(() => arrangeNow());
   return true;
 }

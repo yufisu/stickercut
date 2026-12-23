@@ -52,9 +52,13 @@ export const DEFAULT_SETTINGS: Settings = {
 const LEGACY_SETTINGS: Settings = { ...DEFAULT_SETTINGS, autoClosing: false, simplifyMm: 0.06 };
 
 export interface CutPreset { id: string; name: string; blurb: string; settings: Partial<Settings> }
+/** Yeni pack'in kesim stili. */
+export const DEFAULT_PRESET = 'white';
+/** Beyaz zemin kesimin bu kadar dışına taşar (mm): baskı ile kesim arasındaki kayma beyazın kenarında zemini göstermesin. */
+export const WHITE_BLEED_MM = 0.3;
 /** Kurulum ekranındaki kesim stili presetleri. */
 export const CUT_PRESETS: CutPreset[] = [
-  { id: 'snug', name: 'Yapışık', blurb: 'Kesim çizgisi çizimin kenarını izler; girintiler 2 mm\'ye kadar köprülenir.', settings: { offsetMm: 0, whiteBorder: false } },
+  { id: 'snug', name: 'Yapışık', blurb: 'Kesim çizgisi çizimin kenarını izler; dar girintiler köprülenir.', settings: { offsetMm: 0, whiteBorder: false } },
   { id: 'margin', name: '0.5 mm pay', blurb: 'Baskı kaymasına karşı çizgi yarım milimetre dışarıda.', settings: { offsetMm: 0.5, whiteBorder: false } },
   { id: 'white', name: 'Beyaz kenar 1 mm', blurb: 'Sayfa 1\'e beyaz kenar eklenir, kesim kenarın dışından geçer.', settings: { offsetMm: 1, whiteBorder: true } },
 ];

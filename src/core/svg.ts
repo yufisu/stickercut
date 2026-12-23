@@ -1,4 +1,4 @@
-import { type Pack, PT_PER_MM, effectiveSettings, mmPerDesignPx, isRegionItem } from './project';
+import { type Pack, PT_PER_MM, WHITE_BLEED_MM, effectiveSettings, mmPerDesignPx, isRegionItem } from './project';
 import { type Affine, type Pt, multiply, itemMatrix, transformPoints, closedPathSvg } from './geometry';
 import type { PdfAsset } from './pdf';
 import { regionOutline } from './contour';
@@ -64,7 +64,11 @@ export function buildSvg(pack: Pack, cuts: Map<string, Pt[]>, opts: SvgOptions):
       ids.set(file, id);
     }
     lines.push(`<g${label('Baski', 'Baskı')}>`, '<defs>');
-    for (const [file, id] of ids) lines.push(`<image id="${id}" width="${asset(file).width}" height="${asset(file).height}" xlink:href="${dataUri(file)}"/>`);
+    for (const [file, id] of ids) {
+      const a = asset(file);
+      const place = a.box ? `x="${fmt(a.box.x)}" y="${fmt(a.box.y)}" width="${fmt(a.box.w)}" height="${fmt(a.box.h)}" preserveAspectRatio="none"` : `width="${a.width}" height="${a.height}"`;
+      lines.push(`<image id="${id}" ${place} xlink:href="${dataUri(file)}"/>`);
+    }
     for (const item of pack.items) {
       if (!isRegionItem(item)) continue;
       lines.push(`<clipPath id="clip-${xmlId(item.id)}"><path d="${closedPathSvg(regionOutline(item.region))}"/></clipPath>`);
@@ -72,7 +76,7 @@ export function buildSvg(pack: Pack, cuts: Map<string, Pt[]>, opts: SvgOptions):
     lines.push('</defs>', `<image width="${fmt(pageW)}" height="${fmt(pageH)}" preserveAspectRatio="none" xlink:href="${dataUri(pack.files.background)}"/>`);
     for (const item of pack.items) {
       const cut = cuts.get(item.id);
-      if (cut && !item.printOnly && effectiveSettings(pack, item).whiteBorder) lines.push(`<path fill="#fff" d="${closedPathSvg(transformPoints(toUnit, cut))}"/>`);
+      if (cut && !item.printOnly && effectiveSettings(pack, item).whiteBorder) lines.push(`<path fill="#fff" stroke="#fff" stroke-width="${fmt(2 * WHITE_BLEED_MM * u)}" d="${closedPathSvg(transformPoints(toUnit, cut))}"/>`);
     }
     for (const item of pack.items) {
       if (isRegionItem(item)) {

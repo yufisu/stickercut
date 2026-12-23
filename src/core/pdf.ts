@@ -3,11 +3,13 @@ import {
   rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject,
   translate, scale, setLineWidth, moveTo, lineTo, appendBezierCurve, closePath, stroke, clip, endPath,
 } from 'pdf-lib';
-import { type Pack, type RegionItem, PT_PER_MM, effectiveSettings, isRegionItem } from './project';
+import { type Pack, type RegionItem, PT_PER_MM, WHITE_BLEED_MM, effectiveSettings, isRegionItem } from './project';
 import { type Affine, type Pt, multiply, itemMatrix, transformPoints, closedPathSvg } from './geometry';
 import { regionOutline } from './contour';
+import type { BBox } from './raster';
 
-export interface PdfAsset { bytes: Uint8Array; width: number; height: number }
+/** `width`/`height` özgün PNG'nin ölçüsü; `box` varsa baytlar yalnız bu parçayı (özgün piksel) içerir. */
+export interface PdfAsset { bytes: Uint8Array; width: number; height: number; box?: BBox }
 export interface BuildPdfInput { pack: Pack; assets: Map<string, PdfAsset>; cuts: Map<string, Pt[]> }
 export interface BuildPdfOptions {
   /** Yazılacak sayfalar; varsayılan ikisi de (1. baskı, 2. kesim). */
@@ -98,18 +100,21 @@ export async function buildPdf({ pack, assets, cuts }: BuildPdfInput, opts: Buil
   if (pages !== 'cut') {
     const print = addPage(LAYER.print);
     print.drawImage(await image(pack.files.background), { x: 0, y: 0, width: W + 2 * b, height: H + 2 * b });
+    // Beyaz zeminler hepsinden önce: taşan pay komşu sticker'ın üstüne binmesin.
     for (const item of pack.items) {
       const cut = cuts.get(item.id);
-      if (cut && !item.printOnly && effectiveSettings(pack, item).whiteBorder) {
-        print.drawSvgPath(closedPathSvg(transformPoints(toPt, cut)), { x: b, y: H + b, color: rgb(1, 1, 1) });
-      }
+      if (!cut || item.printOnly || !effectiveSettings(pack, item).whiteBorder) continue;
+      print.drawSvgPath(closedPathSvg(transformPoints(toPt, cut)), { x: b, y: H + b, color: rgb(1, 1, 1), borderColor: rgb(1, 1, 1), borderWidth: 2 * WHITE_BLEED_MM * PT_PER_MM });
+    }
+    for (const item of pack.items) {
       if (isRegionItem(item)) {
         drawRegionItem(print, item, asset(pack.files.design), print.node.newXObject('Image', (await image(pack.files.design)).ref), toPdf);
         continue;
       }
       if (item.file === null) continue;
       const a = asset(item.file);
-      const unitToSticker: Affine = [a.width, 0, 0, -a.height, 0, a.height];
+      const { x, y, w, h } = a.box ?? { x: 0, y: 0, w: a.width, h: a.height };
+      const unitToSticker: Affine = [w, 0, 0, -h, x, y + h];
       const m = multiply(toPdf, multiply(itemMatrix(item, a.width, a.height), unitToSticker));
       const name = print.node.newXObject('Image', (await image(item.file)).ref);
       print.pushOperators(pushGraphicsState(), concatTransformationMatrix(...m), drawObject(name), popGraphicsState());

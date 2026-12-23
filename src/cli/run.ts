@@ -5,7 +5,8 @@ import {
   initPack, computeCuts, computeCutsDetailed, buildPackPdf, renderPackPreview, formatMessage, packAssetNames, pdfAssetsFor,
   compareWithReference, createCutCache, type LoadedFile, type Message,
 } from '../core/pipeline';
-import { parsePack, serializePack, PackError, itemLabel, mmPerDesignPx, type Pack } from '../core/project';
+import { parsePack, serializePack, PackError, itemLabel, mmPerDesignPx, CUT_PRESETS, DEFAULT_PRESET, type Pack } from '../core/project';
+import { arrangePack } from '../core/arrange';
 import { packToZip, zipToPack } from '../core/zip';
 import { buildSvg } from '../core/svg';
 import { renderAllStickerPngs } from '../core/export-png';
@@ -23,7 +24,9 @@ export interface Io { out(s: string): void; err(s: string): void }
 const consoleIo: Io = { out: (s) => console.log(s), err: (s) => console.error(s) };
 
 const USAGE = `Kullanım:
-  stickercut init <klasör> [--design dosya] [--background dosya] [--page 80x140] [--no-regions] [-o pack.json] [--json]
+  stickercut init <klasör> [--design dosya] [--background dosya] [--page 80x140] [--no-regions]
+                  [--style snug|margin|white] [--min-gap mm] [--no-arrange] [-o pack.json] [--json]
+                  (varsayılan stil: beyaz kenar 1 mm; kesimleri 2 mm'den yakın sticker'lar en çok 1.5 mm kaydırılır)
                   (klasörde tek sticker sayfası varsa arka plan sayfadan üretilir: <pack>.arkaplan.png)
   stickercut build <pack.json> [--offset mm] [--white-border | --no-white-border] [--stroke pt] [--closing mm] [--corner-radius mm]
                    [--smooth mm] [--simplify mm] [--svg] [--print-svg] [--png-dir klasör] [--dpi 300] [--package]
@@ -91,7 +94,9 @@ function report(io: Io, messages: Message[]): void {
   for (const m of messages) (m.level === 'error' ? io.err : io.out)(formatMessage(m));
 }
 
-const sibling = (packPath: string, ext: string) => packPath.replace(/\.json$/i, '') + ext;
+/** Çıktı adı NFD yazılır: macOS'ta AirDrop, adı NFC olan Türkçe karakterli dosyayı göndermiyor. */
+const outName = (path: string) => join(dirname(path), basename(path).normalize('NFD'));
+const sibling = (packPath: string, ext: string) => outName(packPath.replace(/\.json$/i, '') + ext);
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -101,9 +106,12 @@ async function cmdInit(args: string[], io: Io): Promise<number> {
     options: {
       design: { type: 'string' }, background: { type: 'string' }, page: { type: 'string' }, out: { type: 'string', short: 'o' },
       json: { type: 'boolean' }, regions: { type: 'boolean', default: true },
+      style: { type: 'string', default: DEFAULT_PRESET }, 'min-gap': { type: 'string' }, arrange: { type: 'boolean', default: true },
     },
   });
   if (positionals.length !== 1) throw new UsageError('init tek bir klasör bekler.');
+  const style = CUT_PRESETS.find((p) => p.id === values.style);
+  if (!style) throw new UsageError(`--style ${CUT_PRESETS.map((p) => p.id).join(', ')} olabilir, verilen: ${values.style}`);
   const dir = resolve(positionals[0]);
   if (!existsSync(dir)) throw new CliError(`Klasör bulunamadı: ${dir}`);
   const packPath = values.out ? resolve(values.out) : join(dir, 'pack.json');
@@ -121,13 +129,18 @@ async function cmdInit(args: string[], io: Io): Promise<number> {
     else report(io, res.messages);
     return 1;
   }
+  Object.assign(res.pack.defaults, style.settings);
+  if (values['min-gap'] !== undefined) res.pack.defaults.minGapMm = num(values['min-gap'], '--min-gap');
   mkdirSync(base, { recursive: true });
-  writeFileSync(packPath, serializePack(res.pack));
   const assets = new Map(files.map((f) => [f.name, f]));
   const synthetic = res.syntheticBackground;
   const syntheticPath = synthetic ? join(base, ...synthetic.name.split('/')) : null;
   if (synthetic && syntheticPath) { writeFileSync(syntheticPath, synthetic.bytes); assets.set(synthetic.name, synthetic); }
-  const { cuts, messages: cutMessages } = computeCuts(res.pack, assets);
+  const cache = createCutCache();
+  const arranged = values.arrange ? arrangePack(res.pack, computeCuts(res.pack, assets, cache).cuts) : null;
+  if (arranged) res.messages.push(arranged.message);
+  writeFileSync(packPath, serializePack(res.pack));
+  const { cuts, messages: cutMessages } = computeCuts(res.pack, assets, cache);
   const previewPath = sibling(packPath, '.preview.png');
   writeFileSync(previewPath, encodePng(renderPackPreview(res.pack, assets, cuts)));
   const messages = [...res.messages, ...cutMessages];
@@ -160,7 +173,7 @@ async function cmdBuild(args: string[], io: Io): Promise<number> {
   if (values.offset !== undefined) pack.defaults.offsetMm = signedNum(values.offset, '--offset');
   if (values['white-border'] !== undefined) pack.defaults.whiteBorder = values['white-border'];
   if (values.stroke !== undefined) pack.defaults.strokeWidthPt = num(values.stroke, '--stroke');
-  if (values.closing !== undefined) pack.defaults.closingMm = num(values.closing, '--closing');
+  if (values.closing !== undefined) Object.assign(pack.defaults, { closingMm: num(values.closing, '--closing'), autoClosing: false });
   if (values['corner-radius'] !== undefined) pack.defaults.cornerRadiusMm = num(values['corner-radius'], '--corner-radius');
   if (values.smooth !== undefined) pack.defaults.smoothMm = num(values.smooth, '--smooth');
   if (values.simplify !== undefined) pack.defaults.simplifyMm = num(values.simplify, '--simplify');
@@ -172,7 +185,7 @@ async function cmdBuild(args: string[], io: Io): Promise<number> {
   const files = loadPackFiles(packPath, packFiles(pack, false));
   const cache = createCutCache();
   const { pdf, messages, cuts } = await buildPackPdf(pack, files, cache, pdfOpts);
-  const outPath = values.out ? resolve(values.out) : sibling(packPath, '.pdf');
+  const outPath = values.out ? outName(resolve(values.out)) : sibling(packPath, '.pdf');
   const extra: Record<string, unknown> = {};
   if (pdf) {
     writeFileSync(outPath, pdf);
@@ -221,7 +234,7 @@ function cmdPreview(args: string[], io: Io): number {
   const pack = readPack(packPath);
   const assets = loadPackFiles(packPath, packFiles(pack, false));
   const cuts = values.cut ? computeCuts(pack, assets) : null;
-  const outPath = values.out ? resolve(values.out) : sibling(packPath, '.preview.png');
+  const outPath = values.out ? outName(resolve(values.out)) : sibling(packPath, '.preview.png');
   writeFileSync(outPath, encodePng(renderPackPreview(pack, assets, cuts?.cuts ?? null)));
   io.out(`Önizleme: ${outPath}`);
   if (cuts) report(io, cuts.messages);
@@ -296,19 +309,20 @@ function cmdDoctor(args: string[], io: Io): number {
       clearanceMm: Number.isFinite(d.shape.clearance.minMm) ? r2(d.shape.clearance.minMm) : null,
     };
   });
+  const anchors = items.reduce((s, i) => s + (i.cut ? i.anchors : 0), 0);
   const errors = messages.filter((m) => m.level === 'error').length, warnings = messages.filter((m) => m.level === 'warning').length;
   const ok = errors === 0 && (!values.strict || warnings === 0);
   if (values.json) {
-    io.out(JSON.stringify({ ok, errors, warnings, items, messages }, null, 2));
+    io.out(JSON.stringify({ ok, errors, warnings, anchors, items, messages }, null, 2));
     return ok ? 0 : 1;
   }
-  io.out(['id', 'kaynak', 'anchor', 'düz', 'G1', 'çevre mm', 'boyut mm', 'yakınlık mm'].map((h, i) => h.padEnd([5, 22, 7, 4, 6, 9, 14, 11][i])).join(''));
+  io.out(['id', 'kaynak', 'anchor', 'düz', 'G1', 'çevre mm', 'boyut mm', 'yakınlık mm'].map((h, i) => h.padEnd([5, 22, 7, 4, 8, 9, 14, 11][i])).join(''));
   for (const it of items) {
     if (!it.cut) { io.out(`${it.id.padEnd(5)}${it.file.slice(0, 21).padEnd(22)}${it.printOnly ? 'sadece baskı' : 'kesim yok'}`); continue; }
-    io.out([it.id, it.file.slice(0, 21), it.anchors, it.lines, it.g1 ? 'ok' : 'HAYIR', it.perimeterMm, `${it.bboxMm.w}×${it.bboxMm.h}`, it.clearanceMm ?? '-']
-      .map((v, i) => String(v).padEnd([5, 22, 7, 4, 6, 9, 14, 11][i])).join(''));
+    io.out([it.id, it.file.slice(0, 21), it.anchors, it.lines, it.lines === it.anchors ? 'köşeli' : it.g1 ? 'ok' : 'HAYIR', it.perimeterMm, `${it.bboxMm.w}×${it.bboxMm.h}`, it.clearanceMm ?? '-']
+      .map((v, i) => String(v).padEnd([5, 22, 7, 4, 8, 9, 14, 11][i])).join(''));
   }
-  io.out(`${errors} hata, ${warnings} uyarı${ok ? ' — baskıya hazır' : ''}`);
+  io.out(`toplam ${anchors} nokta · ${errors} hata, ${warnings} uyarı${ok ? ' — baskıya hazır' : ''}`);
   report(io, messages);
   return ok ? 0 : 1;
 }
@@ -333,7 +347,7 @@ function cmdExport(args: string[], io: Io): number {
     files: { design: rename.get(pack.files.design)!, background: rename.get(pack.files.background)! },
     items: pack.items.map((i) => ({ ...i, file: i.file === null ? null : rename.get(i.file)! })),
   };
-  const zipPath = resolve(values.out);
+  const zipPath = outName(resolve(values.out));
   writeFileSync(zipPath, packToZip(serializePack(out), files));
   io.out(`Proje dışa aktarıldı: ${zipPath} (${files.size} dosya)`);
   return 0;

@@ -2,14 +2,14 @@ import { batch } from '@preact/signals';
 import { store, busy, type FileEntry, type Role } from '../store';
 import { engine } from '../../engine/engine';
 import * as storage from '../../platform/storage';
-import { parsePack, nfc, type Pack } from '../../../../src/core/project';
+import { parsePack, nfc, DEFAULT_PRESET, type Pack } from '../../../../src/core/project';
 import { zipToPack } from '../../../../src/core/zip';
 import { pngPageMm, type PageSizeMm } from '../../../../src/core/png-size';
 import type { Message } from '../../../../src/core/pipeline';
 import { runJob, toast, type JobControl } from './jobs';
 import { isPdfFile, isPngFile, pdfPageFileName, uniqueFileName, pdfErrorText, pageSizeNotice, PDF_MAX_PAGES } from '../pdf-pages';
 import { commit, resetHistory, syncRoles, addStickerItem } from './edit';
-import { recomputeCuts, cancelCuts } from './cuts';
+import { recomputeCuts, cancelCuts, onceCutsSettled } from './cuts';
 import { saveFilesNow, scheduleDocSave, cancelPendingSaves, flushSaves } from './autosave';
 import { reviewMessages } from '../messages';
 
@@ -189,6 +189,7 @@ async function importZip(bytes: Uint8Array): Promise<void> {
 
 /** Belgeyi editöre açar (yerleştirme, içe aktarma, geri yükleme). */
 export function openDocument(pack: Pack, initMessages: Message[], selection: string[] = []): void {
+  onceCutsSettled(null);
   resetHistory(pack, selection);
   batch(() => {
     store.doc.value = pack;
@@ -219,7 +220,7 @@ export async function newProject(): Promise<void> {
     batch(() => {
       store.files.value = new Map(); store.doc.value = null; store.cuts.clear(); store.cutsVersion.value++;
       store.initMessages.value = []; store.cutMessages.value = []; store.selection.value = new Set();
-      store.pageSetup.value = { widthMm: 80, heightMm: null }; store.presetId.value = 'snug'; store.dismissedMarkers.value = new Set();
+      store.pageSetup.value = { widthMm: 80, heightMm: null }; store.presetId.value = DEFAULT_PRESET; store.dismissedMarkers.value = new Set();
       store.rolesLocked.value = false; store.sheetHint.value = null; store.notice.value = null; store.reference.value = null; store.compare.value = null;
     });
   });

@@ -1,5 +1,5 @@
 import { signal, computed, type Signal, type ReadonlySignal } from '@preact/signals';
-import type { Pack, Item } from '../../../src/core/project';
+import { DEFAULT_PRESET, type Pack, type Item } from '../../../src/core/project';
 import type { Message } from '../../../src/core/pipeline';
 import type { Pt, Coord } from '../../../src/core/geometry';
 import type { CompareResult } from '../../../src/core/compare';
@@ -69,7 +69,7 @@ export const store = {
   // kurulum (kalıcı, geri alınamaz)
   files: signal<ReadonlyMap<string, FileEntry>>(new Map()),
   pageSetup: signal<{ widthMm: number; heightMm: number | null }>({ widthMm: 80, heightMm: null }),
-  presetId: signal<string>('snug'),
+  presetId: signal<string>(DEFAULT_PRESET),
   initMessages: signal<Message[]>([]),
   dismissedMarkers: signal<ReadonlySet<number>>(new Set()),
   // worker'dan türetilen (kalıcı değil)

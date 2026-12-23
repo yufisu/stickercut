@@ -42,7 +42,7 @@ describe('buildSvg', () => {
     const svg = buildSvg(pack, cuts(), { pages: 'both', assets });
     expect(count(svg, /data:image\/png;base64,/g)).toBe(4); // arka plan + 3 benzersiz sticker (cay iki kez kullanılıyor)
     expect(count(svg, /<use /g)).toBe(4);
-    expect(count(svg, /<path fill="#fff" d="/g)).toBe(4);
+    expect(count(svg, /<path fill="#fff" stroke="#fff" stroke-width="0\.6" d="/g)).toBe(4); // 0.3 mm taşma
     expect(svg).toContain('<g id="Baski" data-name="Baskı">');
     expect(svg.indexOf('id="Baski"')).toBeLessThan(svg.indexOf('id="Kesim"'));
     expect(svg).toMatch(/<image id="img-cay\.png" width="400" height="400" xlink:href="data:image\/png;base64,/);

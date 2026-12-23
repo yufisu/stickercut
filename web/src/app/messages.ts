@@ -1,5 +1,6 @@
 import type { Pack } from '../../../src/core/project';
 import { itemLabel } from '../../../src/core/project';
+import { arrangedText } from '../../../src/core/arrange';
 import type { Message } from '../../../src/core/pipeline';
 import { legacyRegion, unmatchedRegionText } from '../../../src/core/region-label';
 import { regionItemText } from '../../../src/core/region';
@@ -16,6 +17,7 @@ export function reviewMessages(pack: Pack, initMessages: Message[], dismissed: R
     if (m.code === 'NEEDS_REVIEW') return pack.items.some((i) => i.id === m.itemId && i.needsReview);
     if (m.code === 'UNUSED_STICKER') return !pack.items.some((i) => i.file === m.file);
     if (m.code === 'BACKGROUND_COPY') return pack.items.some((i) => i.id === m.itemId);
+    if (m.code === 'ARRANGED') return m.moved !== undefined && arrangedText(pack, m.moved) !== null;
     if (m.code === 'REGION_ITEM') return pack.items.some((i) => i.id === m.itemId && i.needsReview);
     if (m.code === 'UNMATCHED_REGION') return !(m.marker && dismissed.has(m.marker));
     return true;
@@ -31,6 +33,7 @@ export function reviewMessages(pack: Pack, initMessages: Message[], dismissed: R
       const item = pack.items.find((i) => i.id === m.itemId);
       return { ...m, text: NEEDS_REVIEW_TEXT(item ? itemLabel(item) : (m.itemId ?? '')) };
     }
+    if (m.code === 'ARRANGED' && m.moved) return { ...m, text: arrangedText(pack, m.moved) ?? m.text };
     if (m.code === 'REGION_ITEM' && m.region) {
       marker++;
       return { ...m, marker, text: regionItemText(m.region, pack.designSize.widthPx, pack.designSize.heightPx, marker, true) };

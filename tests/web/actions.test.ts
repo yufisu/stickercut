@@ -29,6 +29,10 @@ import * as storage from '../../web/src/platform/storage';
 import { store, busy } from '../../web/src/app/store';
 import { addFiles, addNewSticker, removeFile, setRole, newProject, restore } from '../../web/src/app/actions/files';
 import { place } from '../../web/src/app/actions/placement';
+import { arrangeNow } from '../../web/src/app/actions/arrange';
+import { undo } from '../../web/src/app/actions/edit';
+import { cutKey } from '../../web/src/app/cut-key';
+import { DEFAULT_SETTINGS, type Pack } from '../../src/core/project';
 import { flushSaves } from '../../web/src/app/actions/autosave';
 import type { FileEntry, Role } from '../../web/src/app/store';
 import { pngHeader, withDpi } from '../helpers/png-dpi';
@@ -243,5 +247,60 @@ describe('dosya aksiyonları', () => {
     expect(store.doc.value?.page.heightMm).toBe(80);
     expect(store.presetId.value).toBe('white');
     expect(store.rolesLocked.value).toBe(true);
+  });
+});
+
+describe('boşluk açma', () => {
+  /** 10 px = 1 mm; iki 10 mm'lik kare arasında 1 mm. */
+  const closePack = (): Pack => ({
+    version: 4, page: { widthMm: 80, heightMm: 80 }, designSize: { widthPx: 800, heightPx: 800 },
+    files: { design: 'design.png', background: 'background.png' }, defaults: { ...DEFAULT_SETTINGS },
+    items: [200, 310].map((x, k) => ({ id: `i${k + 1}`, file: 'sticker.png', x, y: 300, scale: 1, rotationDeg: 0, printOnly: false, needsReview: false, matchScore: 0.9, overrides: {} })),
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 200));
+  beforeEach(() => {
+    store.toasts.value = []; store.initMessages.value = []; store.presetId.value = 'white';
+    vi.mocked(engine.cuts).mockImplementation((async (pack: Pack, h: { onCut: (id: string, key: string, points: { x: number; y: number }[], stats: unknown) => void }) => {
+      for (const i of pack.items) h.onCut(i.id, cutKey(pack, i), [[-50, -50], [50, -50], [50, 50], [-50, 50]].map(([dx, dy]) => ({ x: i.x + dx, y: i.y + dy })), { anchors: 4, lines: 4, minMm: 1, ms: 1 });
+      return { messages: [] };
+    }) as never);
+    vi.mocked(engine.init).mockImplementation((async () => ({ pack: closePack(), roles: {}, unmatchedRegions: [], messages: [] })) as never);
+  });
+  const xs = () => store.doc.value!.items.map((i) => i.x);
+
+  it('yerleştirmeden sonra bir kez kendisi açar, söyler ve tek dokunuşla geri alınır', async () => {
+    await place();
+    await settle();
+    expect(xs()[1] - xs()[0]).toBeGreaterThanOrEqual(120);
+    expect(xs()[1] - xs()[0]).toBeLessThan(121);
+    expect(store.initMessages.value.some((m) => m.code === 'ARRANGED')).toBe(true);
+    const t = store.toasts.value.find((q) => q.action?.label === 'Geri al')!;
+    expect(t.text).toContain('2 sticker');
+    t.action!.run();
+    await settle();
+    expect(xs()).toEqual([200, 310]); // ve yeniden kendiliğinden kaydırmaz
+  });
+
+  it('⌘Z tek adımda geri alır', async () => {
+    await place();
+    await settle();
+    undo();
+    await settle();
+    expect(xs()).toEqual([200, 310]);
+  });
+
+  it('arrangeNow boşluk yeterliyse belgeyi değiştirmez', async () => {
+    vi.mocked(engine.init).mockImplementation((async () => { const pack = closePack(); pack.items[1].x = 500; return { pack, roles: {}, unmatchedRegions: [], messages: [] }; }) as never);
+    await place();
+    await settle();
+    const doc = store.doc.value;
+    arrangeNow();
+    expect(store.doc.value).toBe(doc);
+  });
+
+  it('yeni projede varsayılan stil beyaz kenar', async () => {
+    store.presetId.value = 'snug';
+    await newProject();
+    expect(store.presetId.value).toBe('white');
   });
 });

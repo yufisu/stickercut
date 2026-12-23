@@ -2,14 +2,14 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PDFDocument, rgb } from 'pdf-lib';
-import { makeScene } from '../helpers/scene';
+import { makeScene, type ScenePlacement } from '../helpers/scene';
 import { encodePng } from '../../src/cli/png';
 import { withDpi } from '../helpers/png-dpi';
 
 /** Sentetik pack: tasarım + arka plan + 4 sticker PNG'si test anında üretilir (repo'ya PNG girmez). */
-function writeFixtures(dir: string): string[] {
+function writeFixtures(dir: string, placements?: ScenePlacement[]): string[] {
   mkdirSync(dir, { recursive: true });
-  const s = makeScene();
+  const s = makeScene(placements);
   const files: [string, Parameters<typeof encodePng>[0]][] = [
     ['tasarim.png', s.design], ['arka.png', s.background],
     ...s.stickers.map((st): [string, typeof st.raster] => [st.file, st.raster]),
@@ -181,5 +181,36 @@ test('PDF yükle: çizimli sayfa PNG olur, kesim sayfası atlanır, sayfa ölç�
   const out = await PDFDocument.load(bytes);
   expect(out.getPageCount()).toBe(2);
   expect(out.getPage(0).getWidth()).toBeCloseTo(wPt, 0);
+  expect(errors).toEqual([]);
+});
+
+test('yakın sticker\'lar yerleştirince kendiliğinden aralanır, bildirimden geri alınır, düğmeyle yeniden açılır', async ({ page }, testInfo) => {
+  const touch = testInfo.project.name === 'ipad';
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  // Çizimler arası 3 mm; 1 mm beyaz kenarla kesimler arası 1 mm kalır.
+  await page.goto('/');
+  await page.locator('#picker').setInputFiles(writeFixtures(testInfo.outputPath('yakin'), [
+    { file: 'cay.png', x: 220, y: 260, scale: 0.5 }, { file: 'kahve.png', x: 430, y: 260, scale: 0.5 }, { file: 'baklava.png', x: 300, y: 880, scale: 0.5 },
+  ]));
+  await expect(page.locator('#place')).toBeEnabled();
+  await page.locator('#place').click();
+  const toast = page.locator('.toast', { hasText: '2 sticker en çok 0.5 mm kaydırıldı' });
+  await expect(toast).toBeVisible({ timeout: 60_000 });
+
+  if (touch) {
+    await page.locator('.sheet .grip').dispatchEvent('pointerdown', { clientY: 900, pointerId: 1 });
+    await page.locator('.sheet .grip').dispatchEvent('pointerup', { clientY: 700, pointerId: 1 });
+  }
+  await page.getByRole('tab', { name: /Kontrol/ }).click();
+  await expect(page.locator('.inspector')).toContainText(/3 kesim · toplam \d+ nokta/);
+  await expect(page.locator('.inspector')).toContainText('cay (0.5 mm)');
+  await expect(page.getByRole('button', { name: 'Boşlukları aç' })).toHaveCount(0);
+
+  await toast.getByRole('button', { name: 'Geri al' }).click();
+  await expect(page.locator('.inspector')).toContainText(/arasındaki boşluk 1\.\d mm/);
+  await page.getByRole('button', { name: 'Boşlukları aç' }).click();
+  await expect(page.locator('.inspector')).not.toContainText('arasındaki boşluk');
   expect(errors).toEqual([]);
 });

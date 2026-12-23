@@ -4,6 +4,7 @@ import {
   history, setPlacement, setItemFields, setOverride, setDefaults, setPage, setBase, approve, deleteSelected, duplicateSelected,
   reorder, alignSelected, distributeSelected, itemBounds, applyPreset, placeInRegion, dismissMarker, addStickerItem, select,
 } from '../../app/actions/edit';
+import { arrangeNow } from '../../app/actions/arrange';
 import { newProject } from '../../app/actions/files';
 import { savePrefs } from '../../app/actions/autosave';
 import { exportPdf, exportCutOnlyPdf, exportZip, exportSvg, exportPngs, exportPackage } from '../../app/actions/export';
@@ -115,7 +116,8 @@ function StickerTab() {
         </div>
         {offset !== null || items.some((i) => i.overrides.offsetMm !== undefined) ? <div class="override"><span class="small muted">Ofset bu sticker'a özel</span><button type="button" class="reset" onClick={() => setOverride(ids, 'offsetMm', undefined)}>Genel ayarı kullan</button></div> : null}
         <Slider label="Sıkılık (girinti köprüleme)" value={closing ?? d.closingMm} min={0} max={3} step={0.1} digits={1} {...group}
-          onInput={(v) => setOverride(ids, 'closingMm', v, 'closing')} />
+          onInput={(v) => setOverride(ids, 'closingMm', v, 'closing')}
+          hint={d.autoClosing && items.every((i) => i.overrides.closingMm === undefined) ? 'Şu an otomatik; kaydırırsan bu sticker\'da elle ayarlanır.' : undefined} />
         {items.some((i) => i.overrides.closingMm !== undefined) ? <div class="override"><span class="small muted">Sıkılık bu sticker'a özel</span><button type="button" class="reset" onClick={() => setOverride(ids, 'closingMm', undefined)}>Genel ayarı kullan</button></div> : null}
         <Slider label="Köşe koruma" value={corner ?? d.cornerAngleDeg} min={0} max={180} step={5} unit="°" digits={0} {...group}
           onInput={(v) => setOverride(ids, 'cornerAngleDeg', v, 'corner')} hint="0° kapalı; yüksek değer daha fazla köşeyi sivri tutar." />
@@ -204,7 +206,8 @@ function CutTab() {
       </section>
       <section>
         <h3>Şekil</h3>
-        <Slider label="Sıkılık (girinti köprüleme)" value={d.closingMm} min={0} max={3} step={0.1} digits={1} onInput={set('closingMm')} {...group} hint="Bu genişliğin iki katından dar girintiler düz geçilir; tırtıklı kenarlar yumuşar." />
+        <Check checked={d.autoClosing} onChange={(v) => setDefaults({ autoClosing: v })}>Girintileri otomatik köprüle (en az nokta)</Check>
+        {d.autoClosing ? null : <Slider label="Sıkılık (girinti köprüleme)" value={d.closingMm} min={0} max={3} step={0.1} digits={1} onInput={set('closingMm')} {...group} hint="Bu genişliğin iki katından dar girintiler düz geçilir; tırtıklı kenarlar yumuşar." />}
         <Slider label="Yumuşatma" value={d.smoothMm} min={0} max={1} step={0.05} digits={2} onInput={set('smoothMm')} {...group} />
         <Slider label="Sadeleştirme (sapma toleransı)" value={d.simplifyMm} min={0} max={0.5} step={0.01} digits={2} onInput={set('simplifyMm')} {...group} hint="Düşük değer daha fazla nokta, daha sadık çizgi." />
         <Slider label="Köşe koruma" value={d.cornerAngleDeg} min={0} max={180} step={5} unit="°" digits={0} onInput={set('cornerAngleDeg')} {...group} hint="0° kapalı: her şey yumuşak eğri. Açınca bu açıdan sivri köşeler sivri kalır." />
@@ -223,6 +226,8 @@ function CutTab() {
 }
 
 // ---------- Kontrol ----------
+/** "Boşlukları aç" düğmesinin çözebileceği uyarılar. */
+const CROWDED = new Set(['MIN_GAP', 'OVERLAP', 'PAGE_MARGIN']);
 function QaTab() {
   const doc = store.doc.value!;
   const all = messages.value;
@@ -232,11 +237,15 @@ function QaTab() {
   const primary = primaryItem.value;
   const stickers = [...store.files.value.values()].filter((f) => f.name !== doc.files.design && f.name !== doc.files.background);
   const [regionFile, setRegionFile] = useState('');
+  store.cutsVersion.value;
+  const anchors = doc.items.flatMap((i) => { const c = store.cuts.get(i.id); return c?.stats ? [c.stats.anchors] : []; });
   const itemFor = (id?: string) => (id ? doc.items.find((i) => i.id === id) : undefined);
   return (
     <>
       <section>
         <h3>Durum</h3>
+        {anchors.length ? <p class="lead num">{anchors.length} kesim · toplam {anchors.reduce((a, b) => a + b, 0)} nokta · en çok {Math.max(...anchors)}</p> : null}
+        {all.some((m) => CROWDED.has(m.code)) ? <div class="row"><button type="button" class="btn sm" onClick={() => arrangeNow()}><Icon name="distributeH" size={14} /> Boşlukları aç</button></div> : null}
         {!counts.errors && !counts.warnings ? <div class="msg info"><span class="dot" /><span>Sorun görünmüyor; baskıya hazır.</span></div> : null}
         {groups.map((g) => (
           <div key={g.level} style={{ display: 'grid', gap: '6px' }}>

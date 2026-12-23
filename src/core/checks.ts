@@ -18,16 +18,20 @@ function segmentsIntersect(a: Coord, b: Coord, c: Coord, d: Coord): boolean {
   return o1 * o2 < 0 && o3 * o4 < 0;
 }
 
-function pointSegment2(p: Coord, a: Coord, b: Coord): number {
+/** p'ye ab doğru parçasında en yakın nokta. */
+function nearestOn(p: Coord, a: Coord, b: Coord): Coord {
   const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
   const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-  return (p.x - a.x - t * dx) ** 2 + (p.y - a.y - t * dy) ** 2;
+  return { x: a.x + t * dx, y: a.y + t * dy };
 }
 
-/** İki kapalı poligonun kenarları arasındaki en küçük uzaklık (kesişiyorlarsa 0). */
-export function polylineDistance(a: Coord[], b: Coord[]): number {
-  let best = Infinity;
+export interface Closest { distance: number; /** a üstünde */ from: Coord; /** b üstünde */ to: Coord }
+
+/** İki kapalı poligonun kenarları arasındaki en yakın nokta çifti (kesişiyorlarsa uzaklık 0). */
+export function closestPoints(a: Coord[], b: Coord[]): Closest {
+  let best = Infinity, from = a[0], to = b[0];
   const bb = polygonBounds(b);
+  const take = (p: Coord, q: Coord) => { const d = (p.x - q.x) ** 2 + (p.y - q.y) ** 2; if (d < best) { best = d; from = p; to = q; } };
   for (let i = 0; i < a.length; i++) {
     const a0 = a[i], a1 = a[(i + 1) % a.length];
     const minX = Math.min(a0.x, a1.x), maxX = Math.max(a0.x, a1.x), minY = Math.min(a0.y, a1.y), maxY = Math.max(a0.y, a1.y);
@@ -37,13 +41,16 @@ export function polylineDistance(a: Coord[], b: Coord[]): number {
       const b0 = b[j], b1 = b[(j + 1) % b.length];
       if (Math.min(b0.x, b1.x) > maxX + reach || Math.max(b0.x, b1.x) < minX - reach
         || Math.min(b0.y, b1.y) > maxY + reach || Math.max(b0.y, b1.y) < minY - reach) continue;
-      if (segmentsIntersect(a0, a1, b0, b1)) return 0;
-      const d = Math.min(pointSegment2(a0, b0, b1), pointSegment2(a1, b0, b1), pointSegment2(b0, a0, a1), pointSegment2(b1, a0, a1));
-      if (d < best) best = d;
+      if (segmentsIntersect(a0, a1, b0, b1)) return { distance: 0, from: a0, to: a0 };
+      take(a0, nearestOn(a0, b0, b1)); take(a1, nearestOn(a1, b0, b1));
+      take(nearestOn(b0, a0, a1), b0); take(nearestOn(b1, a0, a1), b1);
     }
   }
-  return Math.sqrt(best);
+  return { distance: Math.sqrt(best), from, to };
 }
+
+/** İki kapalı poligonun kenarları arasındaki en küçük uzaklık (kesişiyorlarsa 0). */
+export const polylineDistance = (a: Coord[], b: Coord[]): number => closestPoints(a, b).distance;
 
 export function checkLayout(pack: Pack, cuts: Map<string, Pt[]>, opts: CheckOptions = {}): Message[] {
   const o = { ...DEFAULT_CHECKS, ...opts };

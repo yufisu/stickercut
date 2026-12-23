@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PDFDocument, PDFArray, PDFDict, PDFName, PDFHexString, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
-import { initPack, computeCuts, buildPackPdf, prepareLoadedFile, type LoadedFile } from '../../src/core/pipeline';
+import { initPack, computeCuts, buildPackPdf, pdfAssetsFor, prepareLoadedFile, type LoadedFile } from '../../src/core/pipeline';
 import { buildPdf, type BuildPdfOptions } from '../../src/core/pdf';
 import { encodePng } from '../../src/cli/png';
 import { makeScene } from '../helpers/scene';
@@ -50,7 +50,43 @@ describe('buildPackPdf', () => {
     const { pdf } = await buildPackPdf(pack!, new Map(files.map((f) => [f.name, f])));
     const print = pageContent(await PDFDocument.load(pdf!), 0);
     expect(print).toMatch(/1 1 1 rg/);
-    expect(print.match(/\bf\b/g)!.length).toBeGreaterThanOrEqual(4);
+    expect(print.match(/\bB\b/g)).toHaveLength(4); // dolgu + taşma konturu
+  });
+
+  it('beyaz zemin kesimin 0.3 mm dışına taşar ve bütün zeminler sticker\'lardan önce çizilir', async () => {
+    const files = sceneFiles();
+    const { pack } = initPack(files, { page: { widthMm: 80 } });
+    Object.assign(pack!.defaults, { whiteBorder: true, offsetMm: 1 });
+    const { pdf } = await buildPackPdf(pack!, new Map(files.map((f) => [f.name, f])));
+    const print = pageContent(await PDFDocument.load(pdf!), 0);
+    expect(print).toMatch(/1 1 1 RG/);
+    const width = 2 * 0.3 * (72 / 25.4);
+    expect([...print.matchAll(/([\d.]+) w\b/g)].map((m) => Number(m[1]))).toEqual(Array(4).fill(expect.closeTo(width, 3)));
+    const draws = [...print.matchAll(/\/\S+ Do/g)].map((m) => m.index); // ilki arka plan
+    expect(print.lastIndexOf('1 1 1 rg')).toBeLessThan(draws[1]);
+  });
+
+  it('büyük sticker PNG\'si kırpılıp baskıda 600 dpi\'a iner, yeri değişmez', async () => {
+    // 1200 px'lik saydam karede 600 px'lik daire; baskıda 12 mm → 2540 dpi
+    const n = 1200, big = { width: n, height: n, data: new Uint8ClampedArray(n * n * 4) };
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (Math.hypot(x - 500, y - 700) < 300) big.data.set([200, 30, 30, 255], (y * n + x) * 4);
+    const files = sceneFiles(), { pack } = initPack(files, { page: { widthMm: 80 } });
+    const f = prepareLoadedFile('buyuk.png', encodePng(big), big);
+    pack!.items = [{ ...pack!.items[0], id: 'i1', file: 'buyuk.png', x: 400, y: 600, scale: 0.1, rotationDeg: 0 }];
+    const all = new Map([...files, f].map((q) => [q.name, q]));
+    const asset = pdfAssetsFor(pack!, all, []).get('buyuk.png')!;
+    expect(asset.box).toMatchObject({ x: expect.closeTo(199, -1), y: expect.closeTo(399, -1), w: expect.closeTo(602, -1), h: expect.closeTo(602, -1) });
+    const { pdf } = await buildPackPdf(pack!, all), doc = await PDFDocument.load(pdf!);
+    const xobj = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+    const widths = xobj.values().map((v) => Number((doc.context.lookup(v) as PDFRawStream).dict.get(PDFName.of('Width'))!.toString()));
+    expect(Math.min(...widths)).toBeGreaterThan(135);
+    expect(Math.min(...widths)).toBeLessThan(150); // 6 mm @ 600 dpi ≈ 142 px
+    // Görselin PDF'teki yeri: daire kutusu öğe merkezine göre (−100…+… )·0.1 px → pt
+    const cm = [...pageContent(doc, 0).matchAll(/([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) cm\s+\/\S+ Do/g)].at(-1)!.slice(1).map(Number);
+    const k = (80 / 800) * (72 / 25.4), H = 120 * (72 / 25.4);
+    expect(cm[0]).toBeCloseTo(asset.box!.w * 0.1 * k, 3);
+    expect(cm[4]).toBeCloseTo((400 + (asset.box!.x - 600) * 0.1) * k, 3);
+    expect(cm[5]).toBeCloseTo(H - (600 + (asset.box!.y + asset.box!.h - 600) * 0.1) * k, 3);
   });
 
   it('hata varsa PDF üretmez', async () => {

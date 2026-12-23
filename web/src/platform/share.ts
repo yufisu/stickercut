@@ -1,4 +1,5 @@
 export async function shareOrDownload(bytes: Uint8Array, name: string, type: string): Promise<void> {
+  name = name.normalize('NFD'); // macOS'ta AirDrop, adı NFC olan Türkçe karakterli dosyayı göndermiyor
   const file = new File([bytes as BlobPart], name, { type });
   const touch = matchMedia('(pointer: coarse)').matches;
   if (touch && navigator.canShare?.({ files: [file] })) {

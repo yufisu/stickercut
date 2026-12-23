@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
@@ -36,12 +36,43 @@ describe('cli', () => {
     expect(existsSync(join(dir, 'pack.preview.png'))).toBe(true);
 
     lines = [];
-    expect(await run(['build', join(dir, 'pack.json'), '--offset', '1', '--white-border'], io)).toBe(0);
+    expect(await run(['build', join(dir, 'pack.json'), '--offset', '2', '--white-border'], io)).toBe(0);
     const doc = await PDFDocument.load(readFileSync(join(dir, 'pack.pdf')));
     expect(doc.getPageCount()).toBe(2);
-    expect(JSON.parse(readFileSync(join(dir, 'pack.json'), 'utf8')).defaults.offsetMm).toBe(0); // bayrak kalıcı değil
+    expect(JSON.parse(readFileSync(join(dir, 'pack.json'), 'utf8')).defaults).toMatchObject({ offsetMm: 1, whiteBorder: true, autoClosing: true }); // varsayılan stil; bayrak kalıcı değil
     expect(await run(['build', join(dir, 'pack.json'), '--offset=-0.5', '-o', join(dir, 'inset.pdf')], io)).toBe(0);
     expect(existsSync(join(dir, 'inset.pdf'))).toBe(true);
+  });
+
+  it('init yakın kesimleri kaydırır ve söyler; --no-arrange dokunmaz; --style stili seçer', async () => {
+    const place = async (...flags: string[]) => {
+      lines = [];
+      expect(await run(['init', dir, '--page', '80x120', '--json', ...flags], io)).toBe(0);
+      const messages = JSON.parse(lines.join('\n')).messages as { code: string }[];
+      return { pack: JSON.parse(readFileSync(join(dir, 'pack.json'), 'utf8')), codes: messages.map((m) => m.code) };
+    };
+    const plain = await place('--no-arrange', '--style', 'snug');
+    expect(plain.pack.defaults).toMatchObject({ offsetMm: 0, whiteBorder: false });
+    expect(plain.codes).not.toContain('ARRANGED');
+    // Sahnedeki sticker'lar birbirine uzak; en az boşluk büyütülünce kaydırma gerekir.
+    const wide = await place('--min-gap', '25');
+    expect(wide.codes).toContain('ARRANGED');
+    const at = (p: { items: { id: string; x: number; y: number }[] }) => p.items.map((i) => [i.x, i.y]);
+    expect(at(wide.pack)).not.toEqual(at(plain.pack));
+    expect(await run(['init', dir, '--style', 'olmayan'], io)).toBe(2);
+  });
+
+  it('çıktı adları NFD yazılır (AirDrop NFC adlı dosyayı göndermiyor)', async () => {
+    await run(['init', dir, '--page', '80x120'], io);
+    const out = join(dir, 'kış şöleni.pdf'.normalize('NFC'));
+    expect(await run(['build', join(dir, 'pack.json'), '-o', out], io)).toBe(0);
+    expect(readdirSync(dir)).toContain('kış şöleni.pdf'.normalize('NFD'));
+  });
+
+  it('build --closing verilince otomatik kapama susar', async () => {
+    await run(['init', dir, '--page', '80x120'], io);
+    const svg = async (...flags: string[]) => { expect(await run(['build', join(dir, 'pack.json'), '--svg', ...flags], io)).toBe(0); return readFileSync(join(dir, 'pack.kesim.svg'), 'utf8'); };
+    expect(await svg('--closing', '3')).not.toBe(await svg());
   });
 
   it('preview komutu önizleme yazar', async () => {
@@ -119,6 +150,7 @@ describe('cli', () => {
     expect(await run(['doctor', pack, '--json'], io)).toBe(0);
     const out = JSON.parse(lines.join('\n'));
     expect(out.items).toHaveLength(4);
+    expect(out.anchors).toBe(out.items.reduce((s: number, i: { anchors: number }) => s + i.anchors, 0));
     // Eğri sticker'lar G1 ve düz çizgisiz; dikdörtgen baklava 4 köşe noktası ve 4 düz kenar.
     for (const i of out.items as { file: string; g1: boolean; lines: number; anchors: number }[]) {
       if (i.file.endsWith('baklava.png')) expect([i.anchors, i.lines]).toEqual([4, 4]);

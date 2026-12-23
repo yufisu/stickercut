@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { encodePng } from '../../src/cli/png';
 import { initPack, computeCuts, prepareLoadedFile, renderPackPreview, type LoadedFile } from '../../src/core/pipeline';
 import { checkLayout } from '../../src/core/checks';
 import { createRaster, drawRaster } from '../../src/core/render';
@@ -316,5 +317,15 @@ describe('renderPackPreview', () => {
     const out = renderPackPreview(pack!, assetsOf(files), computeCuts(pack!, assetsOf(files)).cuts);
     expect([out.width, out.height]).toEqual([800, 1200]);
     expect(out.data[3]).toBe(255);
+  });
+
+  it('20 noktayı aşan kesim için uyarır, sade kesim için susar', () => {
+    const n = 500, gear = { width: n, height: n, data: new Uint8ClampedArray(n * n * 4) };
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (Math.hypot(x - 250, y - 250) < 190 + 40 * Math.cos(14 * Math.atan2(y - 250, x - 250))) gear.data.set([90, 90, 200, 255], (y * n + x) * 4);
+    const files = sceneFiles(), { pack } = initPack(files, { page: { widthMm: 80 } });
+    files.push(prepareLoadedFile('disli.png', encodePng(gear), gear));
+    pack!.items = [pack!.items[0], { ...pack!.items[0], id: 'i9', file: 'disli.png', x: 400, y: 600, scale: 1 }];
+    const { messages } = computeCuts(pack!, assetsOf(files));
+    expect(messages.filter((m) => m.code === 'MANY_ANCHORS')).toEqual([expect.objectContaining({ level: 'warning', itemId: 'i9', text: expect.stringMatching(/disli.*\d+ nokta/) })]);
   });
 });

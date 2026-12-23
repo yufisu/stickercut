@@ -1,5 +1,5 @@
 import type { Pack, Item } from '../../../src/core/project';
-import { isRegionItem, mmPerDesignPx, effectiveSettings } from '../../../src/core/project';
+import { isRegionItem, mmPerDesignPx, effectiveSettings, WHITE_BLEED_MM } from '../../../src/core/project';
 import { closedPathSvg, itemMatrix, apply, polygonBounds, type Pt, type Coord, type Affine } from '../../../src/core/geometry';
 import { regionOutline } from '../../../src/core/contour';
 import type { Message } from '../../../src/core/pipeline';
@@ -130,7 +130,8 @@ export function drawScene(g: CanvasRenderingContext2D, f: Frame): void {
       if (!size) continue;
       const pc = previewCutPath(item, f, size);
       if (!pc) continue;
-      g.save(); g.transform(...pc.m); g.fillStyle = '#fff'; g.fill(pc.path); g.restore();
+      g.save(); g.transform(...pc.m); g.fillStyle = g.strokeStyle = '#fff'; g.fill(pc.path);
+      g.lineWidth = (2 * WHITE_BLEED_MM) / (mmPerDesignPx(pack).x * Math.hypot(pc.m[0], pc.m[1])); g.stroke(pc.path); g.restore();
     }
     for (const item of pack.items) {
       const it = placed(item, f.gesture);

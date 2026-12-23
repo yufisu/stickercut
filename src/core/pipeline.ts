@@ -1,13 +1,15 @@
 import { type BBox, type Raster } from './raster';
-import { type Pt, type Affine, itemMatrix, transformPoints, multiply, polygonBounds, apply } from './geometry';
+import { type Pt, type Affine, itemMatrix, transformPoints, multiply, polygonBounds, apply, flattenPath } from './geometry';
 import { type CutShape, type CutShapeOptions, StickerError, stickerCutShape, cutShapeFromMask } from './contour';
 import {
-  type Pack, type Item, type Settings, DEFAULT_SETTINGS, effectiveSettings, mmPerDesignPx, nfc, isRegionItem, itemLabel,
+  type Pack, type Item, type Settings, DEFAULT_SETTINGS, effectiveSettings, mmPerDesignPx, nfc, isRegionItem, itemLabel, WHITE_BLEED_MM,
 } from './project';
 import { type RoleResult, assignRoles, transparencyRatio } from './roles';
 import { type MatchOptions, type MatchProgress, matchStickersSteps } from './match';
 import { SHEET_TOLERANCE, analyzeSheet, eraseRegions, encodeRasterAt, hexOf, type SheetAnalysis } from './sheet';
-import { cloneRaster, compositeOverWhite, downscaleRaster, drawRaster, strokePolyline, createRaster } from './render';
+import { cloneRaster, compositeOverWhite, downscaleRaster, drawRaster, fillPolygon, strokePolyline, createRaster } from './render';
+import type { MovedItem } from './arrange';
+import { printAsset } from './print-asset';
 import { checkLayout } from './checks';
 import { unmatchedRegionText } from './region-label';
 import { regionItemText, regionRaster } from './region';
@@ -20,7 +22,9 @@ import { pngPageMm } from './png-size';
 export interface Asset { width: number; height: number; raster: Raster }
 export interface LoadedFile extends Asset { name: string; bytes: Uint8Array }
 export type Level = 'error' | 'warning' | 'info';
-export interface Message { level: Level; code: string; text: string; itemId?: string; file?: string; region?: BBox; marker?: number }
+export interface Message { level: Level; code: string; text: string; itemId?: string; file?: string; region?: BBox; marker?: number;
+  /** ARRANGED: kaydırılan öğeler ve yeni yerleri. */
+  moved?: MovedItem[] }
 export interface InitOptions {
   design?: string;
   /** null: arka plan dosyası yok; tek sayfa modunda arka plan tasarımdan üretilir. */
@@ -45,6 +49,8 @@ export type CutCache = Map<string, CutShape>;
 export const createCutCache = (): CutCache => new Map();
 
 const ANALYSIS_MAX = 2048;
+/** Bundan çok noktalı kesimde makine yavaşlayıp kâğıdı zorluyor. */
+const MANY_ANCHORS = 20;
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 
 export function prepareLoadedFile(name: string, bytes: Uint8Array, raster: Raster): LoadedFile {
@@ -327,6 +333,10 @@ export function* cutSteps(pack: Pack, assets: Map<string, Asset>, cache: CutCach
     }
     const toOrig: Affine = [1 / rasterPerOrig, 0, 0, 1 / rasterPerOrig, 0, 0];
     const m = multiply(itemMatrix(item, w, h), toOrig);
+    if (shape.points.length > MANY_ANCHORS && once('MANY_ANCHORS')) {
+      messages.push({ level: 'warning', code: 'MANY_ANCHORS', itemId: item.id, file: item.file ?? undefined,
+        text: `"${label}" kesiminde ${shape.points.length} nokta var; makine zorlanabilir. Beyaz kenar vermek ya da sıkılığı artırmak azaltır.` });
+    }
     const points = transformPoints(m, shape.points), detail: CutDetail = { shape, options: o, matrix: m };
     cuts.set(item.id, points);
     details.set(item.id, detail);
@@ -354,6 +364,13 @@ export function renderPackPreview(pack: Pack, assets: Map<string, Asset>, cuts: 
   if (!bg) throw new Error(`Arka plan dosyası yok: ${pack.files.background}`);
   const out = cloneRaster(compositeOverWhite(bg.raster));
   const design = assets.get(pack.files.design);
+  for (const item of pack.items) {
+    const cut = cuts?.get(item.id);
+    if (!cut || item.printOnly || !effectiveSettings(pack, item).whiteBorder) continue;
+    const flat = flattenPath(cut, true);
+    fillPolygon(out, flat, [255, 255, 255]);
+    strokePolyline(out, flat, true, [255, 255, 255], (2 * WHITE_BLEED_MM) / mmPerDesignPx(pack).x);
+  }
   for (const item of pack.items) {
     if (isRegionItem(item)) {
       if (design) drawRaster(out, regionRaster(design, item.region), itemMatrix(item, item.region.bbox.w, item.region.bbox.h));
@@ -386,10 +403,11 @@ export function packAssetNames(pack: Pack, withDesign = false): string[] {
 
 /** Dışa aktarma için PDF varlıkları; eksik arka plan/tasarım hata mesajı üretir. */
 export function pdfAssetsFor(pack: Pack, files: Map<string, LoadedFile>, messages: Message[]): Map<string, PdfAsset> {
-  const assets = new Map<string, PdfAsset>();
+  const assets = new Map<string, PdfAsset>(), mm = mmPerDesignPx(pack);
   for (const name of packAssetNames(pack)) {
-    const f = files.get(name);
-    if (f) assets.set(name, { bytes: f.bytes, width: f.width, height: f.height });
+    const f = files.get(name), isPage = name === pack.files.background || name === pack.files.design;
+    if (f && isPage) assets.set(name, { bytes: f.bytes, width: f.width, height: f.height });
+    else if (f) assets.set(name, printAsset(f, Math.max(mm.x, mm.y) * Math.max(...pack.items.filter((i) => i.file === name).map((i) => i.scale))));
     else if (name === pack.files.background) {
       messages.push({ level: 'error', code: 'MISSING_FILE', file: name, text: `Arka plan dosyası "${name}" projede yok.` });
     } else if (name === pack.files.design) {

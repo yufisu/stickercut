@@ -9,6 +9,7 @@ let inFlight: (() => void) | null = null; // uçuştaki işi iptal eder
 let raf = 0;
 let dirty = false;
 let afterSettle: (() => void) | null = null;
+let once: (() => void) | null = null;
 
 function bump(): void {
   dirty = true;
@@ -22,6 +23,8 @@ export function scheduleCuts(): void {
   timer = window.setTimeout(() => void recomputeCuts(), 120);
 }
 
+/** Kesimler ilk kez eksiksiz tamamlanınca bir kez çalışır; null bekleyeni siler. */
+export function onceCutsSettled(fn: (() => void) | null): void { once = fn; }
 export function onCutsSettled(fn: (() => void) | null): void { afterSettle = fn; }
 
 export async function recomputeCuts(): Promise<void> {
@@ -56,6 +59,7 @@ export async function recomputeCuts(): Promise<void> {
       });
       if (!ctl.signal.aborted) batch(() => { store.cutMessages.value = res.messages; });
       afterSettle?.();
+      if (!ctl.signal.aborted) { const fn = once; once = null; fn?.(); }
     } catch (e) {
       if (!(e instanceof JobCancelledError)) throw e;
     } finally {

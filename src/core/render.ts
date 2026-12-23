@@ -133,6 +133,22 @@ export function fillCoverage(r: Raster, cov: Uint8Array, rgb: [number, number, n
   }
 }
 
+/** Kapalı çokgeni düz renkle doldurur (yalnız kendi kutusunda çalışır). */
+export function fillPolygon(dst: Raster, flat: Pt[], rgb: [number, number, number]): void {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of flat) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(dst.width, Math.ceil(x1)); y1 = Math.min(dst.height, Math.ceil(y1));
+  const w = x1 - x0, h = y1 - y0;
+  if (!(w > 0 && h > 0)) return;
+  const cov = coverageMask(w, h, flat.map((p) => ({ x: p.x - x0, y: p.y - y0 })));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = cov[y * w + x] / 255, o = ((y0 + y) * dst.width + x0 + x) * 4;
+    if (!a) continue;
+    for (let c = 0; c < 3; c++) dst.data[o + c] = rgb[c] * a + dst.data[o + c] * (1 - a);
+    dst.data[o + 3] = Math.max(dst.data[o + 3], a * 255);
+  }
+}
+
 export function strokePolyline(
   dst: Raster, pts: Pt[], closed: boolean, color: [number, number, number], width: number,
 ): void {
