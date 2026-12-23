@@ -15,6 +15,7 @@ export function reviewMessages(pack: Pack, initMessages: Message[], dismissed: R
     if (m.code === 'ROLES') return false;
     if (m.code === 'NEEDS_REVIEW') return pack.items.some((i) => i.id === m.itemId && i.needsReview);
     if (m.code === 'UNUSED_STICKER') return !pack.items.some((i) => i.file === m.file);
+    if (m.code === 'BACKGROUND_COPY') return pack.items.some((i) => i.id === m.itemId);
     if (m.code === 'REGION_ITEM') return pack.items.some((i) => i.id === m.itemId && i.needsReview);
     if (m.code === 'UNMATCHED_REGION') return !(m.marker && dismissed.has(m.marker));
     return true;

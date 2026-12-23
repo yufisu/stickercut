@@ -119,24 +119,34 @@ export function padMask(m: Mask, pad: number): Mask {
   return out;
 }
 
+/** Kare pencereyle genişletme/daraltma: satır satır, sonra sütun sütun kayan sayım. Sayfa dışı daraltmada dolu sayılır. */
 function morph(m: Mask, r: number, dilate: boolean): Mask {
-  const { width: w, height: h } = m;
-  if (r <= 0) return { width: w, height: h, data: m.data.slice() };
-  const pass = (src: Uint8Array, len: number, count: number, idx: (line: number, i: number) => number) => {
-    const out = new Uint8Array(w * h);
-    const ps = new Int32Array(len + 1);
-    for (let line = 0; line < count; line++) {
-      for (let i = 0; i < len; i++) ps[i + 1] = ps[i] + src[idx(line, i)];
-      for (let i = 0; i < len; i++) {
-        const lo = Math.max(0, i - r), hi = Math.min(len - 1, i + r);
-        const ones = ps[hi + 1] - ps[lo];
-        out[idx(line, i)] = dilate ? (ones > 0 ? 1 : 0) : (ones === hi - lo + 1 ? 1 : 0);
-      }
+  const { width: w, height: h, data } = m;
+  if (r <= 0) return { width: w, height: h, data: data.slice() };
+  // Daraltma = boş piksellerin genişletilmesi; iki durumda da `seed` değerinin yayılımı yazılır.
+  const seed = dilate ? 1 : 0, rest = 1 - seed;
+  const mid = new Uint8Array(w * h).fill(rest), out = new Uint8Array(w * h).fill(rest);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let until = -1; // bu sütuna kadar yazıldı
+    for (let x = 0; x < w; x++) {
+      if (data[row + x] !== seed) continue;
+      const lo = Math.max(until + 1, x - r), hi = Math.min(w - 1, x + r);
+      if (hi >= lo) mid.fill(seed, row + lo, row + hi + 1);
+      until = hi;
     }
-    return out;
-  };
-  const horiz = pass(m.data, w, h, (y, x) => y * w + x);
-  return { width: w, height: h, data: pass(horiz, h, w, (x, y) => y * w + x) };
+  }
+  const count = new Int32Array(w);
+  for (let y = 0; y < Math.min(r, h); y++) for (let x = 0, i = y * w; x < w; x++, i++) if (mid[i] === seed) count[x]++;
+  for (let y = 0; y < h; y++) {
+    const add = y + r < h ? (y + r) * w : -1, drop = y - r - 1 >= 0 ? (y - r - 1) * w : -1, row = y * w;
+    for (let x = 0; x < w; x++) {
+      if (add >= 0 && mid[add + x] === seed) count[x]++;
+      if (drop >= 0 && mid[drop + x] === seed) count[x]--;
+      if (count[x] > 0) out[row + x] = seed;
+    }
+  }
+  return { width: w, height: h, data: out };
 }
 
 export const dilateSquare = (m: Mask, r: number): Mask => morph(m, r, true);

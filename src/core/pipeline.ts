@@ -5,8 +5,8 @@ import {
   type Pack, type Item, type Settings, DEFAULT_SETTINGS, effectiveSettings, mmPerDesignPx, nfc, isRegionItem, itemLabel,
 } from './project';
 import { type RoleResult, assignRoles, transparencyRatio } from './roles';
-import { type MatchOptions, type MatchProgress, DEFAULT_MATCH_OPTIONS, matchStickersSteps } from './match';
-import { analyzeSheet, eraseRegions, encodeRasterAt, hexOf, type SheetAnalysis } from './sheet';
+import { type MatchOptions, type MatchProgress, matchStickersSteps } from './match';
+import { SHEET_TOLERANCE, analyzeSheet, eraseRegions, encodeRasterAt, hexOf, type SheetAnalysis } from './sheet';
 import { cloneRaster, compositeOverWhite, downscaleRaster, drawRaster, strokePolyline, createRaster } from './render';
 import { checkLayout } from './checks';
 import { unmatchedRegionText } from './region-label';
@@ -93,8 +93,8 @@ export function* initPackSteps(files: LoadedFile[], opts: InitOptions = {}): Gen
     if (!background) return fail(`Arka plan dosyası bulunamadı: ${roles.background}`);
   } else if (roles.single) {
     yield { phase: 'regions', done: 0, total: 1 };
-    const tolerance = opts.match?.diffThreshold ?? DEFAULT_MATCH_OPTIONS.diffThreshold;
-    const sheet = analyzeSheet(design.raster, { minAreaRatio: opts.match?.minAreaRatio ?? DEFAULT_MATCH_OPTIONS.minAreaRatio, tolerance });
+    const tolerance = opts.match?.diffThreshold ?? SHEET_TOLERANCE;
+    const sheet = analyzeSheet(design.raster, { minAreaRatio: opts.match?.minAreaRatio, tolerance });
     if (sheet.verdict === 'busy') {
       return fail('Arka planda desen ya da çizim var; sticker\'lar ayrılamadı. Sticker\'sız arka plan PNG\'sini de yükle ya da sayfayı şeffaf arka planla dışa aktar.', 'SHEET_BUSY');
     }
@@ -142,6 +142,7 @@ export function* initPackSteps(files: LoadedFile[], opts: InitOptions = {}): Gen
         printOnly: false,
         needsReview: m.needsReview,
         matchScore: round(m.score, 3),
+        ...(m.inBackground ? { inBackground: true } : {}),
         overrides: {},
       };
     }),
@@ -151,6 +152,10 @@ export function* initPackSteps(files: LoadedFile[], opts: InitOptions = {}): Gen
       messages.push({ level: 'warning', code: 'NEEDS_REVIEW', itemId: item.id, file: item.file ?? undefined,
         text: `"${itemLabel(item)}" otomatik yerleşimi belirsiz. Önizlemedeki turuncu çerçeveye dokunup konumunu kontrol et.` });
     }
+  }
+  for (const item of pack.items) if (item.inBackground) {
+    messages.push({ level: 'info', code: 'BACKGROUND_COPY', itemId: item.id, file: item.file ?? undefined,
+      text: `"${itemLabel(item)}" arka plan görselinin içine de çizilmiş; onun için de kesim çizgisi oluşturuldu. Kesilmesin istersen öğeyi sil, baskıda yine görünür.` });
   }
   for (const file of result.unusedStickers) {
     messages.push({ level: 'warning', code: 'UNUSED_STICKER', file,

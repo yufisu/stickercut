@@ -45,10 +45,15 @@ export interface RoleHints {
 }
 
 export function assignRoles(inputs: RoleInput[], hints: RoleHints = {}): RoleResult {
+  const sizeKey = (r: Raster) => `${r.width}x${r.height}`;
   const all = inputs.map((i) => ({ ...i, file: nfc(i.file) }));
   const transparent = new Set(all.filter((i) => transparencyRatio(i.raster) >= 0.05).map((i) => i.file));
   const opaque = all.filter((i) => !transparent.has(i.file));
-  const stickersExcept = (...names: string[]) => [...transparent].filter((f) => !names.includes(f));
+  // Dikdörtgen kartların PNG'si tamamen opaktır; sayfayla aynı boydaki başka opak görsel ise eski bir sayfadır.
+  const stickersExcept = (...names: string[]) => {
+    const pages = new Set(all.filter((i) => names.includes(i.file)).map((i) => sizeKey(i.raster)));
+    return all.filter((i) => !names.includes(i.file) && (transparent.has(i.file) || !pages.has(sizeKey(i.raster)))).map((i) => i.file);
+  };
   const hd = hints.design && nfc(hints.design), hb = hints.background && nfc(hints.background);
   const single = (design: string): RoleResult => {
     const raster = all.find((i) => i.file === design)?.raster;
@@ -58,7 +63,6 @@ export function assignRoles(inputs: RoleInput[], hints: RoleHints = {}): RoleRes
   if (hd && hints.noBackground) return single(hd);
   if (hd && hb) return { design: hd, background: hb, stickers: stickersExcept(hd, hb), ambiguous: false };
 
-  const sizeKey = (r: Raster) => `${r.width}x${r.height}`;
   if (hd || hb) {
     const given = all.find((i) => i.file === (hd ?? hb));
     const partner = given && opaque.find((i) => i.file !== given.file && sizeKey(i.raster) === sizeKey(given.raster));
@@ -93,5 +97,5 @@ export function assignRoles(inputs: RoleInput[], hints: RoleHints = {}): RoleRes
   let design: RoleInput, background: RoleInput;
   if (aBg !== bBg) [design, background] = aBg ? [b, a] : [a, b];
   else [design, background] = contentScore(a.raster) >= contentScore(b.raster) ? [a, b] : [b, a];
-  return { design: design.file, background: background.file, stickers: [...transparent], ambiguous: false };
+  return { design: design.file, background: background.file, stickers: stickersExcept(design.file, background.file), ambiguous: false };
 }

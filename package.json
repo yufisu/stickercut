@@ -18,6 +18,7 @@
     "publish:pages": "bash scripts/publish-pages.sh",
     "cli": "tsx src/cli/main.ts",
     "cut:stats": "tsx scripts/cut-stats.ts",
+    "bench": "tsx scripts/bench.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

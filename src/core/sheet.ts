@@ -35,7 +35,7 @@ export interface SheetAnalysis {
   verdict: 'ok' | 'warn' | 'busy';
 }
 
-/** match.ts fark eşiğiyle aynı: arka plandan bu kadar uzak renkler çizim sayılır. */
+/** Arka plan sayfanın kendisinden kestirildiği için eşik geniş: bu kadar uzak renkler çizim sayılır. */
 export const SHEET_TOLERANCE = 48;
 
 const TRANSPARENT_KIND_RATIO = 0.2;

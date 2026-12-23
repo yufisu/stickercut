@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { initPack, computeCuts, prepareLoadedFile, renderPackPreview, type LoadedFile } from '../../src/core/pipeline';
 import { checkLayout } from '../../src/core/checks';
-import { createRaster } from '../../src/core/render';
-import { polygonBounds } from '../../src/core/geometry';
+import { createRaster, drawRaster } from '../../src/core/render';
+import { itemMatrix, polygonBounds } from '../../src/core/geometry';
+import { parsePack, serializePack } from '../../src/core/project';
 import { decodePng } from '../../src/cli/png';
 import { pngHeader, withDpi } from '../helpers/png-dpi';
 import { makeScene, paint } from '../helpers/scene';
@@ -46,8 +47,21 @@ describe('initPack', () => {
     ];
     const res = initPack(files, { page: { widthMm: 80 } });
     expect(res.pack?.items.filter((i) => i.file === 'kullanilmayan.png')).toHaveLength(2);
-    expect(res.pack?.items.map((i) => i.rotationDeg).sort((a, b) => a - b)).toEqual([-15, 20]);
+    const angles = res.pack!.items.map((i) => i.rotationDeg).sort((a, b) => a - b);
+    expect(Math.abs(angles[0] + 15)).toBeLessThan(0.1);
+    expect(Math.abs(angles[1] - 20)).toBeLessThan(0.1);
     expect(res.messages.find((m) => m.code === 'REUSED_STICKER')?.text).toContain('2 ayrı kesim çizgisi');
+  });
+
+  it('arka plana çizilmiş kopyayı öğe yapar, yerini sabit işaretler ve söyler', () => {
+    const s = makeScene([{ file: 'kullanilmayan.png', x: 230, y: 300, scale: 0.6 }]);
+    const flake = s.stickers.find((x) => x.file === 'kullanilmayan.png')!.raster;
+    for (const page of [s.background, s.design]) drawRaster(page, flake, itemMatrix({ x: 560, y: 820, scale: 0.6, rotationDeg: 0 }, flake.width, flake.height));
+    const files = [prepareLoadedFile('tasarim.png', EMPTY, s.design), prepareLoadedFile('arka.png', EMPTY, s.background), prepareLoadedFile('kullanilmayan.png', EMPTY, flake)];
+    const { pack, messages } = initPack(files, { page: { widthMm: 80 } });
+    expect(pack!.items.map((i) => !!i.inBackground)).toEqual([false, true]);
+    expect(messages.find((m) => m.code === 'BACKGROUND_COPY')).toMatchObject({ level: 'info', itemId: 'i2' });
+    expect(parsePack(serializePack(pack!)).items.map((i) => i.inBackground)).toEqual([undefined, true]);
   });
 
   it('bölge öğeleri kapalıyken eksik çizimi numaralı bölge olarak bildirir', () => {

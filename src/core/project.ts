@@ -68,6 +68,8 @@ export interface Item {
   printOnly: boolean;
   needsReview: boolean;
   matchScore: number | null;
+  /** Çizim arka plan görselinin kendisinde de duruyor: öğe taşınırsa alttaki kopya görünür, otomatik kaydırma dokunmaz. */
+  inBackground?: boolean;
   overrides: Partial<Settings>;
 }
 
@@ -197,6 +199,7 @@ export function parsePack(text: string): Pack {
       printOnly: o.printOnly === true,
       needsReview: o.needsReview === true,
       matchScore: isNum(o.matchScore) ? o.matchScore : null,
+      ...(o.inBackground === true ? { inBackground: true } : {}),
       overrides: migrateSettings(o.overrides),
     };
   });

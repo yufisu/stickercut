@@ -1,3 +1,4 @@
+import { paint } from '../../src/core/sample-scene';
 import { describe, it, expect } from 'vitest';
 import { assignRoles, transparencyRatio, contentScore } from '../../src/core/roles';
 import { makeScene, background } from '../helpers/scene';
@@ -37,6 +38,15 @@ describe('roles', () => {
     expect(r.ambiguous).toBe(true);
     expect(r.design).toBeNull();
     expect(r.reason).toContain('Birden fazla');
+  });
+
+  it('tamamen opak kart PNG’leri de sticker sayılır; sayfa boyutundaki başka opak görseller sayılmaz', () => {
+    const page = (n: number) => paint(80, 120, (x, y) => ((x + y) % n === 0 ? [200, 40, 40, 255] : [230, 230, 240, 255]));
+    const card = paint(60, 40, () => [20, 20, 20, 255]);
+    const inputs = [{ file: 'tasarım.png', raster: page(3) }, { file: 'arka.png', raster: page(40) }, { file: 'kart.png', raster: card }];
+    expect(assignRoles(inputs).stickers).toEqual(['kart.png']);
+    const other = { file: 'eski sayfa.png', raster: page(5) };
+    expect(assignRoles([...inputs, other], { design: 'tasarım.png', background: 'arka.png' }).stickers).toEqual(['kart.png']);
   });
 
   it('sadece tasarım ipucu verilirse aynı boyuttaki diğer opak dosyayı arka plan yapar', () => {

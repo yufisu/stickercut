@@ -93,6 +93,17 @@ Kullanıcı: 1378×1929 px, 350 dpi kış pack'i neden 80×112 çıkıyor? Geni�
 - [x] `initPack` (CLI) `--page` yoksa, web `addFiles`/`setRole` tasarım yeni geldiyse ya da değiştiyse; elle yazılan ölçü sonradan sticker ekleyince ezilmez
 - [x] Testler: png-size, pipeline (2), actions (4), e2e
 
+## Kış pack kalitesi tek seferde (24 Aralık 2026)
+
+Kullanıcı: sticker'ların yerini bulmak zor olmasın, kesim tek seferde az noktalı ve temiz çıksın. Plan: `~/.claude/plans/mutable-tumbling-anchor.md`.
+
+- [ ] `scripts/bench.ts`: gerçek pack'lerde yerleşim, piksel farkı, nokta, çizime girme, boşluk, süre; eski motorun sayıları
+- [ ] `locate.ts`: sticker'dan tasarıma arama, alt piksel oturtma, arka plandaki kopyalar
+- [ ] `min-fit.ts`: en az noktalı kesim, otomatik kapama, `fitQuad`
+- [ ] `arrange.ts`: 2 mm boşluk için en küçük kaydırma
+- [ ] PDF: beyaz zemin 0.3 mm taşar, görseller 600 dpi; varsayılan stil beyaz kenar 1 mm; nokta sayısı arayüzde; NFD dosya adları
+- [ ] Doğrulama: kış 20/20 ve ≤ 150 nokta, diğer pack'lerde gerileme yok, e2e, yayın
+
 ## Gözden geçirme (14 Ekim 2026)
 - Motor: 13/13 kahve kesimi G1, 6–12 anchor, düz segment yok, çizime giriş ≤ 0.09 mm; sticker başına 80–520 ms (Mac, node).
 - Araçlar: bölge öğeleri (PNG'siz), compare/doctor, OCG katmanlı/spot renkli PDF, SVG, sticker PNG zip, baskıcı paketi.
