@@ -84,6 +84,15 @@ Kullanıcı: "dümdüz dikdörtgen kare olan şeyler 4 kesim noktasıyla oluşma
 - [x] Testler: shape (3), contour (3), project (1), pipeline ve CLI doctor beklentileri
 - [x] Gerçek sayfalar: sinema sayfası tek dosya modunda 9 kart 4 köşeli, çoklu modda 10/11 sticker 4 köşeli; kahve, çay, örgü, aero ve cinefil'de yanlış dikdörtgen yok (0)
 
+## Sayfa ölçüsü dpi'dan (24 Aralık 2026)
+
+Kullanıcı: 1378×1929 px, 350 dpi kış pack'i neden 80×112 çıkıyor? Genişlik sabit 80 mm varsayılıyordu; doğrusu 100×140.
+
+- [x] Ölçüm: mm ile kurulmuş gerçek sayfalar (80×140, 100×140, 100×150, 52×74) tam mm'den ≤ 0.49 px sapıyor; 1600×2800 @350 (gerçekte 80×140 basılan) ≥ 1.6 px
+- [x] `pngPageMm` (png-size.ts): pHYs oku; ≥ 150 dpi ve iki kenar da tam mm'ye ≤ 0.6 px ise kullan, yoksa null
+- [x] `initPack` (CLI) `--page` yoksa, web `addFiles`/`setRole` tasarım yeni geldiyse ya da değiştiyse; elle yazılan ölçü sonradan sticker ekleyince ezilmez
+- [x] Testler: png-size, pipeline (2), actions (4), e2e
+
 ## Gözden geçirme (14 Ekim 2026)
 - Motor: 13/13 kahve kesimi G1, 6–12 anchor, düz segment yok, çizime giriş ≤ 0.09 mm; sticker başına 80–520 ms (Mac, node).
 - Araçlar: bölge öğeleri (PNG'siz), compare/doctor, OCG katmanlı/spot renkli PDF, SVG, sticker PNG zip, baskıcı paketi.

@@ -15,6 +15,7 @@ export { regionItemText, regionRaster };
 import { buildPdf, type PdfAsset, type BuildPdfOptions } from './pdf';
 import { comparePaths, type CompareOptions, type CompareResult } from './compare';
 import { encodeRle, decodeRle } from './shape';
+import { pngPageMm } from './png-size';
 
 export interface Asset { width: number; height: number; raster: Raster }
 export interface LoadedFile extends Asset { name: string; bytes: Uint8Array }
@@ -112,9 +113,13 @@ export function* initPackSteps(files: LoadedFile[], opts: InitOptions = {}): Gen
     .filter((f): f is LoadedFile => f !== undefined);
   const result = yield* matchStickersSteps(design.raster, background.raster, stickerFiles.map((f) => ({ file: f.name, raster: f.raster })), opts.match);
 
-  const widthMm = opts.page?.widthMm ?? 80;
-  const heightMm = opts.page?.heightMm ?? round((widthMm * design.height) / design.width, 1);
-  if (!opts.page) {
+  const fromDpi = opts.page ? null : pngPageMm(design.bytes);
+  const page = opts.page ?? fromDpi ?? { widthMm: 80 };
+  const widthMm = page.widthMm;
+  const heightMm = page.heightMm ?? round((widthMm * design.height) / design.width, 1);
+  if (fromDpi) {
+    messages.push({ level: 'info', code: 'PAGE_FROM_DPI', text: `Sayfa ölçüsü tasarımın dpi bilgisinden alındı: ${widthMm} × ${heightMm} mm.` });
+  } else if (!opts.page) {
     messages.push({ level: 'info', code: 'PAGE_DEFAULT', text: `Sayfa boyutu verilmedi; ${widthMm} × ${heightMm} mm varsayıldı.` });
   }
   // Analiz rasteri küçültülmüşse bölge koordinatlarını orijinal tasarım pikseline çevir.

@@ -14,6 +14,7 @@ export * from './pdf-read';
 export * from './compare';
 export * from './svg';
 export * from './png-encode';
+export * from './png-size';
 export * from './export-png';
 export * from './package';
 export * from './zip';

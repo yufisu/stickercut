@@ -11,7 +11,7 @@ Sticker pack PNG'lerinden iki sayfalı baskı ve kesim PDF'i üretir. Gerçek ç
 5. Elle hazırlanmış bir Illustrator PDF'i varsa `compare "<pack.json>" "<ref.pdf>" --json` ile ölçülü karşılaştır (el çizimi referanslar ±1 mm salınabilir; önerilen ofseti değerlendir).
 6. `build "<pack.json>"` ile PDF üret; baskıcı paketi için `--package`, SVG için `--svg`, spot renk için `--spot`. Uyarıları ve eksik kaynakları kullanıcıya bildir.
 
-Sayfa ölçüsü bilinmiyorsa mevcut baskı PDF'inin sayfa ölçüsünü incele veya kullanıcıya sor. Mevcut `.ai` ve `.pdf` dosyalarının üstüne yazma. Kesim çizgilerini gözle doğrulamadan işi tamamlanmış sayma.
+`--page` verilmezse ölçü tasarım PNG'sinin dpi bilgisinden alınır (`PAGE_FROM_DPI`, `src/core/png-size.ts`); dpi tam milimetre vermiyorsa 80 mm varsayılır (`PAGE_DEFAULT`). `PAGE_DEFAULT` görürsen ölçüyü doğrula: mevcut baskı PDF'inin sayfa ölçüsünü incele veya kullanıcıya sor. Mevcut `.ai` ve `.pdf` dosyalarının üstüne yazma. Kesim çizgilerini gözle doğrulamadan işi tamamlanmış sayma.
 
 ## Ayarlar (pack.json `defaults`, öğe başına `overrides`)
 

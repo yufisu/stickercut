@@ -4,6 +4,7 @@ import { checkLayout } from '../../src/core/checks';
 import { createRaster } from '../../src/core/render';
 import { polygonBounds } from '../../src/core/geometry';
 import { decodePng } from '../../src/cli/png';
+import { pngHeader, withDpi } from '../helpers/png-dpi';
 import { makeScene, paint } from '../helpers/scene';
 
 const EMPTY = new Uint8Array(0);
@@ -116,6 +117,21 @@ describe('initPack', () => {
     const res = initPack(sceneFiles());
     expect(res.pack!.page.widthMm).toBe(80);
     expect(res.messages.find((m) => m.code === 'PAGE_DEFAULT')?.level).toBe('info');
+  });
+
+  it('sayfa verilmezse ölçüyü tasarım PNG’sinin dpi bilgisinden alır', () => {
+    const files = sceneFiles();
+    files[0] = { ...files[0], bytes: withDpi(pngHeader(800, 1200), 406.4) }; // 50 × 75 mm
+    const res = initPack(files);
+    expect(res.pack!.page).toEqual({ widthMm: 50, heightMm: 75 });
+    expect(res.messages.find((m) => m.code === 'PAGE_FROM_DPI')?.level).toBe('info');
+    expect(res.messages.some((m) => m.code === 'PAGE_DEFAULT')).toBe(false);
+  });
+
+  it('elle verilen sayfa ölçüsü dpi bilgisinden önce gelir', () => {
+    const files = sceneFiles();
+    files[0] = { ...files[0], bytes: withDpi(pngHeader(800, 1200), 406.4) };
+    expect(initPack(files, { page: { widthMm: 80 } }).pack!.page).toEqual({ widthMm: 80, heightMm: 120 });
   });
 
   it('rol belirlenemezse pack null ve hata döner', () => {

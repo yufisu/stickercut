@@ -4,6 +4,7 @@ import { engine } from '../../engine/engine';
 import * as storage from '../../platform/storage';
 import { parsePack, nfc, type Pack } from '../../../../src/core/project';
 import { zipToPack } from '../../../../src/core/zip';
+import { pngPageMm, type PageSizeMm } from '../../../../src/core/png-size';
 import type { Message } from '../../../../src/core/pipeline';
 import { runJob, toast, type JobControl } from './jobs';
 import { isPdfFile, isPngFile, pdfPageFileName, uniqueFileName, pdfErrorText, pageSizeNotice, PDF_MAX_PAGES } from '../pdf-pages';
@@ -101,6 +102,17 @@ async function pdfPageEntries(pdfs: File[], taken: Set<string>, progress: JobCon
   return out;
 }
 
+const designFile = (): FileEntry | undefined => [...store.files.value.values()].find((f) => f.role === 'design');
+
+/** Tasarım dosyası fiziksel ölçü taşıyorsa sayfa genişliğini oradan alır (yükseklik oranla gelir). */
+function adoptPageSize(size: PageSizeMm | null, source: 'pdf' | 'dpi'): void {
+  if (!size || store.doc.value) return;
+  const widthMm = Math.round(size.widthMm * 10) / 10;
+  if (Math.abs(widthMm - store.pageSetup.value.widthMm) < 0.05 && store.pageSetup.value.heightMm === null) return;
+  store.pageSetup.value = { widthMm, heightMm: null };
+  toast(pageSizeNotice(size.widthMm, size.heightMm, source));
+}
+
 /** Kurulum ekranı: PNG'leri, PDF'leri (veya bir proje .zip'ini) ekle. */
 export async function addFiles(list: File[]): Promise<void> {
   if (busy.value) return;
@@ -116,6 +128,7 @@ export async function addFiles(list: File[]): Promise<void> {
     const fromPdf = await pdfPageEntries(pdfs, new Set(entries.map((e) => nfc(e.name))), ctl.progress);
     entries.push(...fromPdf.map(({ name, bytes }) => ({ name, bytes })));
     if (!entries.length) return;
+    const previousDesign = designFile()?.name;
     await registerFiles(entries, { signal: ctl.signal, progress: ctl.progress });
     const roles = await engine.roles();
     batch(() => {
@@ -123,15 +136,12 @@ export async function addFiles(list: File[]): Promise<void> {
       store.sheetHint.value = roles.single && roles.design && roles.sheet ? { file: roles.design, ...roles.sheet } : null;
       store.notice.value = roles.reason && !store.rolesLocked.value ? { level: 'warning', code: 'ROLES', text: roles.reason } : null;
     });
-    // PDF fiziksel ölçüyü taşır: tasarım PDF'ten geldiyse sayfa genişliği oradan alınır (yükseklik oranla gelir).
-    const design = [...store.files.value.values()].find((f) => f.role === 'design');
-    const designPage = design && fromPdf.find((p) => p.name === design.name);
-    if (designPage && !store.doc.value) {
-      const widthMm = Math.round(designPage.widthMm * 10) / 10;
-      if (Math.abs(widthMm - store.pageSetup.value.widthMm) >= 0.05 || store.pageSetup.value.heightMm !== null) {
-        store.pageSetup.value = { widthMm, heightMm: null };
-        toast(pageSizeNotice(designPage.widthMm, designPage.heightMm));
-      }
+    // Ölçü yalnızca tasarım yeni geldiyse ya da değiştiyse alınır; sonradan sticker eklemek elle yazılanı ezmez.
+    const design = designFile();
+    if (design && (design.name !== previousDesign || entries.some((e) => nfc(e.name) === design.name))) {
+      const pdfPage = fromPdf.find((p) => p.name === design.name);
+      if (pdfPage) adoptPageSize(pdfPage, 'pdf');
+      else adoptPageSize(pngPageMm(design.bytes), 'dpi');
     }
     if (generic.length) toast('Fotoğraflar\'dan gelen dosyalar yeniden adlandırılmış (IMG_…). Rolleri elle kontrol et.', 'warning');
     saveFilesNow();
@@ -159,6 +169,7 @@ export function setRole(name: string, role: Role): void {
   if (role === 'design' || role === 'background') for (const o of next.values()) if (o.role === role) o.role = 'ignore';
   f.role = role;
   batch(() => { store.files.value = next; store.rolesLocked.value = true; store.notice.value = null; });
+  if (role === 'design') { adoptPageSize(pngPageMm(f.bytes), 'dpi'); scheduleDocSave(); }
   saveFilesNow();
 }
 

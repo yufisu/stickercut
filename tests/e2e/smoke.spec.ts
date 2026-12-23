@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { PDFDocument, rgb } from 'pdf-lib';
 import { makeScene } from '../helpers/scene';
 import { encodePng } from '../../src/cli/png';
+import { withDpi } from '../helpers/png-dpi';
 
 /** Sentetik pack: tasarım + arka plan + 4 sticker PNG'si test anında üretilir (repo'ya PNG girmez). */
 function writeFixtures(dir: string): string[] {
@@ -123,6 +124,22 @@ test('tek sayfa modu: yalnızca sticker sayfası → şekiller bulunur → PDF',
   const doc = await PDFDocument.load(bytes);
   expect(doc.getPageCount()).toBe(2);
   expect(errors).toEqual([]);
+});
+
+test('tasarım PNG\'sinin dpi bilgisi sayfa ölçüsünü ve PDF boyutunu belirler', async ({ page }, testInfo) => {
+  const touch = testInfo.project.name === 'ipad';
+  if (touch) await stubShare(page);
+  const paths = writeFixtures(testInfo.outputPath('fixtures'));
+  writeFileSync(paths[0], withDpi(encodePng(makeScene().design), 406.4)); // 800×1200 px → 50 × 75 mm
+  await page.goto('/');
+  await page.locator('#picker').setInputFiles(paths);
+  await expect(page.locator('.file-card.design .name')).toHaveText('tasarim.png');
+  await expect(page.getByLabel('Sayfa genişliği (mm)')).toHaveValue('50');
+  await page.locator('#place').click();
+  await expect(page.locator('.editor')).toBeVisible();
+  const out = await PDFDocument.load(await exportedPdf(page, () => page.locator('#pdf').click(), touch));
+  expect(out.getPage(0).getWidth() / 72 * 25.4).toBeCloseTo(50, 1);
+  expect(out.getPage(0).getHeight() / 72 * 25.4).toBeCloseTo(75, 1);
 });
 
 test('PDF yükle: çizimli sayfa PNG olur, kesim sayfası atlanır, sayfa ölçüsü PDF\'ten gelir', async ({ page }, testInfo) => {

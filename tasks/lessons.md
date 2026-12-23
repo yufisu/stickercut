@@ -2,6 +2,9 @@
 
 Format: **Hata** → **Neden** → **Kural**. Her kullanıcı düzeltmesinden sonra hemen güncellenir.
 
+## 2026-12-24
+- **Hata:** 100×140 mm tasarım 80×112 mm açıldı (kış pack'i; saiki pack'i büyük ihtimalle böyle küçük çıktı). **Neden:** sayfa genişliği sessizce 80 mm varsayılıyor, PNG'nin dpi bilgisi okunmuyordu. **Kural:** Fiziksel ölçüyü önce dosyadan al, güvenilir değilse varsayılana düş. dpi'a körü körüne de güvenme: 1600×2800 @350 dosyalar 80×140 basılıyor.
+
 ## 2026-10-14
 - **Hata:** Kesim yolu düz çizgi + eğri karışık üretiliyordu (birleşimlerde kırılma). **Neden:** fit fonksiyonu tolerans içindeki aralıkları düz segmente düşürüyordu; teğet sürekliliği yoktu. **Kural:** Kesim yolu üretiminde G1 sürekliliği testle (`isG1`) zorunlu; düz segment yalnızca köşe koruması açıkken.
 - **Hata:** CLI `init` çok pack'li klasörde (çay + kahve) rol bulamadı. **Neden:** aynı boyutta birden çok opak çift. **Kural:** Gerçek pack testlerinde `--design/--background` açık ver; UI'da seçim alanı göster.

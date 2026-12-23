@@ -91,6 +91,6 @@ export function pdfErrorText(fileName: string, e: unknown): string {
 
 const fmtMm = (v: number) => (Math.round(v * 10) / 10).toLocaleString('tr-TR');
 
-/** Kurulumda sayfa ölçüsü PDF'ten alındığında gösterilen bildirim. */
-export const pageSizeNotice = (widthMm: number, heightMm: number) =>
-  `Sayfa ölçüsü PDF'ten alındı: ${fmtMm(widthMm)} × ${fmtMm(heightMm)} mm.`;
+/** Kurulumda sayfa ölçüsü dosyadan alındığında gösterilen bildirim. */
+export const pageSizeNotice = (widthMm: number, heightMm: number, source: 'pdf' | 'dpi' = 'pdf') =>
+  `Sayfa ölçüsü ${source === 'pdf' ? 'PDF\'ten' : 'tasarımın dpi bilgisinden'} alındı: ${fmtMm(widthMm)} × ${fmtMm(heightMm)} mm.`;

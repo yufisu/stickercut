@@ -31,12 +31,16 @@ import { addFiles, addNewSticker, removeFile, setRole, newProject, restore } fro
 import { place } from '../../web/src/app/actions/placement';
 import { flushSaves } from '../../web/src/app/actions/autosave';
 import type { FileEntry, Role } from '../../web/src/app/store';
+import { pngHeader, withDpi } from '../helpers/png-dpi';
 
 const bitmap = () => ({ width: 100, height: 100, close: vi.fn() }) as unknown as ImageBitmap;
 function entry(name: string, role: Role): FileEntry {
   return { name, role, width: 100, height: 100, bytes: new Uint8Array([1]), bitmap: bitmap(), thumb: bitmap() };
 }
 const file = (name: string) => ({ name, type: name.endsWith('.png') ? 'image/png' : 'text/plain', arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer } as unknown as File);
+
+const pngFile = (name: string, bytes: Uint8Array) => ({ name, type: 'image/png', arrayBuffer: async () => bytes.slice().buffer } as unknown as File);
+const a100x140 = withDpi(pngHeader(1378, 1929), 350);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -148,6 +152,34 @@ describe('dosya aksiyonları', () => {
     const texts = store.toasts.value.map((t) => t.text);
     expect(texts).toContain('sayfa.pdf: kesim çizgisi sayfası atlandı, yalnızca çizim alındı.');
     expect(texts).toContain('Sayfa ölçüsü PDF\'ten alındı: 90 × 130 mm.');
+  });
+
+  it('addFiles sayfa genişliğini tasarım PNG’sinin dpi bilgisinden alır ve söyler', async () => {
+    store.files.value = new Map();
+    store.toasts.value = [];
+    await addFiles([pngFile('design.png', a100x140), file('background.png')]);
+    expect(store.pageSetup.value).toEqual({ widthMm: 100, heightMm: null });
+    expect(store.toasts.value.map((t) => t.text)).toContain('Sayfa ölçüsü tasarımın dpi bilgisinden alındı: 100 × 140 mm.');
+  });
+
+  it('addFiles dpi ölçüsü güvenilir değilse sayfa genişliğine dokunmaz', async () => {
+    store.files.value = new Map();
+    await addFiles([pngFile('design.png', withDpi(pngHeader(1600, 2800), 350)), file('background.png')]);
+    expect(store.pageSetup.value).toEqual({ widthMm: 80, heightMm: null });
+  });
+
+  it('tasarım değişmeden yeni sticker eklemek elle yazılan sayfa ölçüsünü ezmez', async () => {
+    store.files.value = new Map();
+    await addFiles([pngFile('design.png', a100x140), file('background.png')]);
+    store.pageSetup.value = { widthMm: 90, heightMm: null };
+    await addFiles([file('sticker.png')]);
+    expect(store.pageSetup.value).toEqual({ widthMm: 90, heightMm: null });
+  });
+
+  it('setRole ile seçilen tam tasarımın dpi ölçüsü de alınır', () => {
+    store.files.value.get('sticker.png')!.bytes = a100x140;
+    setRole('sticker.png', 'design');
+    expect(store.pageSetup.value).toEqual({ widthMm: 100, heightMm: null });
   });
 
   it('addFiles yalnızca kesim çizgisi olan PDF’i eklemez ve nedenini söyler; bozuk PDF hata verir', async () => {
