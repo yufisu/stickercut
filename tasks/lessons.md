@@ -3,6 +3,10 @@
 Format: **Hata** → **Neden** → **Kural**. Her kullanıcı düzeltmesinden sonra hemen güncellenir.
 
 ## 2026-12-24
+- **Hata:** Otomatik kesim elle düzeltilmeden kullanılamıyordu: sticker'ların bir kısmı bulunmuyor, kesimler 419 nokta çıkıp makineyi zorluyordu. **Neden:** Nokta sayısı hiçbir testte ya da raporda ölçülmüyordu; eşleştirme de piksellere değil silüete bakıyordu. **Kural:** Kullanıcının üretimde canını yakan ölçüyü (nokta sayısı, boşluk, çizime girme) `npm run bench`te ve arayüzde göster; motor değişikliğini 11 gerçek pack'te önce/sonra karşılaştırmadan bitmiş sayma.
+- **Hata:** `real-pack.test.ts` baklavalara yanlış fincan yerleşmesini "doğru davranış" diye bekliyordu. **Neden:** Beklenti o günkü çıktıdan kopyalanmıştı. **Kural:** Gerçek veri testinde beklentiyi tasarıma bakarak yaz, aracın çıktısından değil.
+- **Hata:** Mm cinsinden sabit kart toleransı 5 mm'lik düğmeyi dörtgen yaptı. **Neden:** Tolerans sticker boyundan bağımsızdı ve sayılar (nokta, pay) hatayı göstermedi, gözle bakınca göründü. **Kural:** Şekil tanıma sınırını hem mm hem boyuta oranla koy; sayılar iyi olsa da kesim bindirmesine mutlaka bak.
+- **Hata:** Test düşerken commit atıldı. **Neden:** Komut zinciri test sonucuna bakmıyordu. **Kural:** Commit'i testin çıkış koduna bağla (`test && commit`).
 - **Hata:** 100×140 mm tasarım 80×112 mm açıldı (kış pack'i; saiki pack'i büyük ihtimalle böyle küçük çıktı). **Neden:** sayfa genişliği sessizce 80 mm varsayılıyor, PNG'nin dpi bilgisi okunmuyordu. **Kural:** Fiziksel ölçüyü önce dosyadan al, güvenilir değilse varsayılana düş. dpi'a körü körüne de güvenme: 1600×2800 @350 dosyalar 80×140 basılıyor.
 
 ## 2026-10-14

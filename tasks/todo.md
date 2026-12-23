@@ -97,11 +97,11 @@ Kullanıcı: 1378×1929 px, 350 dpi kış pack'i neden 80×112 çıkıyor? Geni�
 
 Kullanıcı: sticker'ların yerini bulmak zor olmasın, kesim tek seferde az noktalı ve temiz çıksın. Plan: `~/.claude/plans/mutable-tumbling-anchor.md`.
 
-- [ ] `scripts/bench.ts`: gerçek pack'lerde yerleşim, piksel farkı, nokta, çizime girme, boşluk, süre; eski motorun sayıları
-- [ ] `locate.ts`: sticker'dan tasarıma arama, alt piksel oturtma, arka plandaki kopyalar
-- [ ] `min-fit.ts`: en az noktalı kesim, otomatik kapama, `fitQuad`
-- [ ] `arrange.ts`: 2 mm boşluk için en küçük kaydırma
-- [ ] PDF: beyaz zemin 0.3 mm taşar, görseller 600 dpi; varsayılan stil beyaz kenar 1 mm; nokta sayısı arayüzde; NFD dosya adları
+- [x] `scripts/bench.ts`: gerçek pack'lerde yerleşim, piksel farkı, nokta, çizime girme, boşluk, süre; eski motorun sayıları
+- [x] `locate.ts`: sticker'dan tasarıma arama, alt piksel oturtma, arka plandaki kopyalar
+- [x] `min-fit.ts`: en az noktalı kesim, otomatik kapama, `fitQuad`
+- [x] `arrange.ts`: 2 mm boşluk için en küçük kaydırma
+- [x] PDF: beyaz zemin 0.3 mm taşar, görseller 600 dpi; varsayılan stil beyaz kenar 1 mm; nokta sayısı arayüzde; NFD dosya adları
 - [ ] Doğrulama: kış 20/20 ve ≤ 150 nokta, diğer pack'lerde gerileme yok, e2e, yayın
 
 ## Gözden geçirme (14 Ekim 2026)

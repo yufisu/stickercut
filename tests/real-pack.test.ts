@@ -27,21 +27,18 @@ describe.skipIf(!root)('gerçek pack: Türk kahvesi', () => {
     const pack = JSON.parse(readFileSync(packPath, 'utf8'));
     console.log(pack.items.map((i: { id: string; file: string; matchScore: number }) => `${i.id} ${i.file} ${i.matchScore}`).join('\n'));
     expect(pack.items).toHaveLength(13);
-    const counts = (Object.values(pack.items.reduce((m: Record<string, number>, i: { file: string }) => ({ ...m, [i.file]: (m[i.file] ?? 0) + 1 }), {})) as number[]).sort((a, b) => a - b);
-    // assets/ klasöründe baklava.png yok: tasarımdaki 3 baklava, en yakın (yanlış) cup sticker'ına
-    // düşük skorla eşleşiyor ve needsReview=true oluyor — bu doğru davranış (spec: düşük skor → review).
-    // 10 gerçek fincan: kahve3×3, kahvee×3, kahve×2, finncan×2 (doğru) + finncan×3 (baklava, needsReview).
-    expect(counts).toEqual([2, 3, 3, 5]);
-    const needsReview = pack.items.filter((i: { needsReview: boolean }) => i.needsReview);
-    expect(needsReview).toHaveLength(3);
-    expect(needsReview.every((i: { matchScore: number }) => i.matchScore < 0.7)).toBe(true);
+    const counts: Record<string, number> = {};
+    for (const i of pack.items as { file: string | null }[]) { const k = i.file?.split('/').pop() ?? 'bölge'; counts[k] = (counts[k] ?? 0) + 1; }
+    // 10 fincan kendi PNG'siyle; klasörde baklava PNG'si yok, 3 baklava başka sticker'a benzetilmeden tasarımdan kesilir.
+    expect(counts).toEqual({ 'kahve3.png': 3, 'kahvee.png': 3, 'kahve.png': 2, 'finncan.png': 2, 'bölge': 3 });
+    for (const i of pack.items as { file: string | null; matchScore: number }[]) if (i.file) expect(i.matchScore).toBeGreaterThan(0.8);
 
     expect(await run(['build', packPath], io)).toBe(0);
     const doc = await PDFDocument.load(readFileSync(join(out, 'kahve.pack.pdf')));
     expect(doc.getPageCount()).toBe(2);
     console.log('çıktı klasörü:', out);
 
-    // Kesim kalitesi: tamamen kübik, G1, makul anchor sayısı, çizime girmiyor.
+    // Kesim kalitesi: tamamen kübik, G1, az nokta, 1 mm beyaz kenarın en az 0.75 mm'si duruyor.
     const parsed = parsePack(readFileSync(packPath, 'utf8'));
     const assets = new Map<string, LoadedFile>(packAssetNames(parsed, true).map((n) => [n, loadFile(resolveOnDisk(dirname(packPath), n), n)]));
     const { cuts, details } = computeCutsDetailed(parsed, assets);
@@ -51,9 +48,9 @@ describe.skipIf(!root)('gerçek pack: Türk kahvesi', () => {
       rows.push(`${item.id} anchors=${d.shape.stats.anchors} lines=${d.shape.stats.lines} G1=${isG1(pts)} min=${d.shape.clearance.minMm.toFixed(2)}mm ms=${d.shape.stats.ms.toFixed(0)}`);
       expect(d.shape.stats.lines, item.id).toBe(0);
       expect(isG1(pts), item.id).toBe(true);
-      expect(d.shape.stats.anchors, item.id).toBeGreaterThanOrEqual(6);
-      expect(d.shape.stats.anchors, item.id).toBeLessThanOrEqual(150);
-      expect(d.shape.clearance.minMm, item.id).toBeGreaterThanOrEqual(d.options.offsetMm - 0.1);
+      expect(d.shape.stats.anchors, item.id).toBeGreaterThanOrEqual(3);
+      expect(d.shape.stats.anchors, item.id).toBeLessThanOrEqual(8);
+      expect(d.shape.clearance.minMm, item.id).toBeGreaterThanOrEqual(0.75);
     }
     console.log(rows.join('\n'));
   });
